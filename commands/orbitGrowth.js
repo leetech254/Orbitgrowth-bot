@@ -294,6 +294,9 @@ function parseCustomerQuestion(value) {
   if (/\b(?:price|prices|cost|rate|rates|charge|charges|how much)\b/i.test(text)) return { topic: 'pricing' }
   if (/\b(?:support|human|agent|contact|talk to someone|help|assist|assistance)\b/i.test(text)) return { topic: 'support' }
   if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services)\b/i.test(text)) return { topic: 'about' }
+  const compact = text.replace(/[^a-z]/gi, '')
+  const vowels = (compact.match(/[aeiou]/gi) || []).length
+  if (!/[\s@]/.test(text) && compact.length >= 8 && vowels / compact.length < 0.2) return { topic: 'unclear' }
   return null
 }
 
@@ -416,6 +419,11 @@ function faqResponse(topic, detail = '') {
     case 'about':
       return {
         text: 'Orbit Growth lets customers compare currently available social-growth services and manage orders and wallet activity from one account. Services, rates, delivery timing, and results can vary; review the current listing before ordering: https://orbitgrowth.co.ke/',
+        pendingType: null
+      }
+    case 'unclear':
+      return {
+        text: 'I didn’t quite understand that message. Please send your order ID, ask a question about your order or payment, or type `help` to see what I can do.',
         pendingType: null
       }
     default:

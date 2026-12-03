@@ -81,6 +81,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Can I cancel my order?'), { topic: 'cancellation', orderId: null })
   assert.deepEqual(orbit.parseCustomerQuestion('My cancellation failed'), { topic: 'support_followup', question: 'My cancellation failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('My refund failed'), { topic: 'support_followup', question: 'My refund failed' })
+  assert.deepEqual(orbit.parseCustomerQuestion('hbdbsbdsbbsbs'), { topic: 'unclear' })
   for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'sawubona', 'sanibonani', 'how far', 'big up', 'sharp sharp', 'eish']) {
     assert.deepEqual(orbit.parseCustomerQuestion(greeting), { topic: 'welcome' })
   }
@@ -228,6 +229,19 @@ test('unknown customer messages receive natural prefixless guidance', async () =
   const reply = sock.sent.at(-1).payload.text
   assert.match(reply, /support team on WhatsApp/i)
   assert.doesNotMatch(reply, /\.orbit/)
+})
+
+test('unclear gibberish receives clarification instead of a support ticket', async () => {
+  const jid = '254700000098@s.whatsapp.net'
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'hbdbsbdsbbsbs' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  assert.equal(sock.sent.length, 1)
+  assert.equal(sock.sent[0].chatId, jid)
+  assert.match(sock.sent[0].payload.text, /didn’t quite understand/i)
+  assert.match(sock.sent[0].payload.text, /order ID|help/i)
+  assert.doesNotMatch(sock.sent[0].payload.text, /ticket/i)
 })
 
 test('customer thanks receive a welcome response instead of a support ticket', async () => {
