@@ -51,6 +51,8 @@ test('customer menu gives the support welcome while the full menu remains owner-
   assert.match(customerSock.sent[0].payload.text, /Welcome to Orbit Growth Support AI/i)
   assert.match(customerSock.sent[0].payload.text, /social media boosting services/i)
   assert.match(customerSock.sent[0].payload.text, /https:\/\/orbitgrowth\.co\.ke\//)
+  assert.deepEqual(customerSock.sent[0].payload.buttons.map(button => button.buttonId), ['order', 'services', 'help'])
+  assert.equal(customerSock.sent[0].payload.footer, 'Orbit Growth Support AI • Tap an option or type a message')
 
   const ownerSock = fakeSocket()
   const handledOwner = await handleBotControlCommand(ownerSock, 'owner@s.whatsapp.net', null, '.menu', {
@@ -77,6 +79,25 @@ test('customer help, start, and services keywords receive tailored welcome messa
     if (keyword === 'services') assert.match(sock.sent[0].payload.text, /social media boosting services/i)
     else assert.match(sock.sent[0].payload.text, /order status/i)
   }
+})
+
+test('customer welcome falls back to plain text when interactive buttons are rejected', async () => {
+  const sent = []
+  let attempts = 0
+  const sock = {
+    async sendMessage(chatId, payload) {
+      attempts += 1
+      if (attempts === 1) throw new Error('interactive messages unsupported')
+      sent.push({ chatId, payload })
+    }
+  }
+  await handleBotControlCommand(sock, 'customer@s.whatsapp.net', null, 'services', {
+    prefix: '.',
+    isOwnerOrSudoCheck: false
+  })
+  assert.equal(attempts, 2)
+  assert.equal(sent[0].payload.buttons, undefined)
+  assert.match(sent[0].payload.text, /https:\/\/orbitgrowth\.co\.ke\//)
 })
 
 test('menu settings persist atomically and reject unsupported styles', () => {

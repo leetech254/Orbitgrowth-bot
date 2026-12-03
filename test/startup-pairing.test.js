@@ -8,7 +8,13 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
+
+test('interactive WhatsApp replies are converted into command text', () => {
+  assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
+  assert.equal(textOf({ message: { templateButtonReplyMessage: { selectedId: 'help' } } }), 'help')
+  assert.equal(textOf({ message: { listResponseMessage: { singleSelectReply: { selectedRowId: 'order' } } } }), 'order')
+})
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX

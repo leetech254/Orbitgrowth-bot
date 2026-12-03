@@ -226,7 +226,16 @@ function textOf(message) {
     if (!nested || nested === content) break
     content = nested
   }
-  return String(content.conversation || content.extendedTextMessage?.text || content.imageMessage?.caption || content.videoMessage?.caption || '')
+  return String(
+    content.conversation
+      || content.extendedTextMessage?.text
+      || content.imageMessage?.caption
+      || content.videoMessage?.caption
+      || content.buttonsResponseMessage?.selectedButtonId
+      || content.templateButtonReplyMessage?.selectedId
+      || content.listResponseMessage?.singleSelectReply?.selectedRowId
+      || ''
+  )
 }
 function remember(messageId) {
   if (!messageId) return false
@@ -455,4 +464,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, resolveAuthDir: () => authDir }
