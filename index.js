@@ -65,12 +65,10 @@ async function waitForPairingSocket(timeoutMs = 20000) {
       try { await start() } catch (error) { lastError = error }
     }
     const socket = activeSocket
-    if (socket && runtime.ready) {
-      try {
-        if (typeof socket.waitForSocketOpen === 'function') await socket.waitForSocketOpen()
-        if (socket === activeSocket) return socket
-      } catch (error) { lastError = error }
-    }
+    // For an unregistered account, Baileys is ready for phone-code pairing
+    // when it emits the registration QR/handshake event. Waiting for `open`
+    // here is incorrect: `open` only happens after the user links WhatsApp.
+    if (socket && runtime.ready && socket === activeSocket) return socket
     await delay(250)
   }
   const message = lastError?.message || 'WhatsApp is still reconnecting.'
@@ -180,7 +178,7 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(authDir)
   runtime.registered = Boolean(state.creds.registered)
   runtime.connected = false
-  runtime.ready = true
+  runtime.ready = false
   runtime.connection = 'connecting'
   runtime.error = ''
   if (pairingServer) pairingServer.setQr('')
@@ -202,7 +200,11 @@ async function start() {
 
   sock.ev.on('connection.update', async update => {
     const { connection, lastDisconnect, qr } = update
-    if (qr && pairingServer) { pairingServer.setQr(qr); logger.info('WhatsApp QR code ready in the pairing page') }
+    if (qr && pairingServer) {
+      pairingServer.setQr(qr)
+      if (!runtime.registered) { runtime.ready = true; runtime.error = '' }
+      logger.info('WhatsApp pairing is ready: QR and phone-code methods are available')
+    }
     if (connection) {
       runtime.connection = connection
       if (connection === 'connecting') logger.debug({ registered: runtime.registered }, 'WhatsApp websocket connecting')
