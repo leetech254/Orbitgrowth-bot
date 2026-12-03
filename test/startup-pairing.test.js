@@ -34,6 +34,7 @@ test('runtime prefix supports custom values and none', () => {
 test('self-message guard blocks bot replies from re-entering command routing', () => {
   const sock = { user: { id: '254700000000:1@s.whatsapp.net' } }
   assert.equal(isSelfMessage(sock, { key: { fromMe: true, remoteJid: '254700000000@s.whatsapp.net' } }), true)
+  assert.equal(isSelfMessage(sock, { key: { remoteJid: '254700000000@s.whatsapp.net' } }), false)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '123@g.us', participant: '254700000000@s.whatsapp.net' } }), true)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '254711111111@s.whatsapp.net' } }), false)
 })
