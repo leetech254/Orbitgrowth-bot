@@ -15,10 +15,31 @@ const MIN_INTERVAL_MS = 10 * 60 * 1000
 const MAX_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000
 const TICK_MS = 60 * 1000
 const DEFAULT_DAILY_MESSAGE = '📢 Orbit Growth is available. Contact us for support and updates.'
+const STORAGE_PRESSURE_COOLDOWN_MS = 30 * 60 * 1000
 let activeSocket = null
 let schedulerTimer = null
 const sending = new Set()
 let storageWarningShown = false
+let storagePressureUntil = 0
+let storagePressureLoggedAt = 0
+
+function isStorageFullError(error) {
+  return String(error?.code || '').toUpperCase() === 'ENOSPC'
+    || /no space left on (?:device|disk)|enospc/i.test(String(error?.message || error || ''))
+}
+
+function storagePressureActive() {
+  return storagePressureUntil > Date.now()
+}
+
+function markStoragePressure(error) {
+  const now = Date.now()
+  storagePressureUntil = now + STORAGE_PRESSURE_COOLDOWN_MS
+  if (now - storagePressureLoggedAt > STORAGE_PRESSURE_COOLDOWN_MS) {
+    storagePressureLoggedAt = now
+    console.warn(`[advert] Storage is full; advert delivery paused for ${Math.round(STORAGE_PRESSURE_COOLDOWN_MS / 60000)} minutes. Free space on the auth volume before retrying.`)
+  }
+}
 
 function normalizeDailyTime(value) {
   const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})$/)
@@ -80,6 +101,7 @@ function saveState(state) {
     return true
   } catch (error) {
     try { fs.rmSync(temporary, { force: true }) } catch (_) {}
+    if (isStorageFullError(error)) markStoragePressure(error)
     if (!storageWarningShown) {
       storageWarningShown = true
       console.warn(`[advert] Advert settings were not saved: ${error.message || error}`)
@@ -348,6 +370,7 @@ function ownerAdvertSettings(state) {
     `• Queue limit: *${queue.maxPerWindow} messages/minute*`,
     `• Queue pending: *${queue.pending}*`,
     `• Recent deliveries: *${queue.recentPerMinute}*`,
+    `• Storage protection: *${storagePressureActive() ? `PAUSED (${Math.ceil((storagePressureUntil - Date.now()) / 60000)}m remaining)` : 'READY ✅'}*`,
     '',
     '*Quick actions*',
     '• `.advert groups` — configure a group',
@@ -547,6 +570,7 @@ function getGroupConfig(groupId) {
 
 async function sendAdvert(sock, groupId, config, immediate = false) {
   if (!sock || !groupId.endsWith('@g.us') || sending.has(groupId)) return false
+  if (storagePressureActive()) return false
   sending.add(groupId)
   try {
     const content = String(config.message || '')
@@ -572,6 +596,10 @@ async function sendAdvert(sock, groupId, config, immediate = false) {
     }
     return true
   } catch (error) {
+    if (isStorageFullError(error)) {
+      markStoragePressure(error)
+      return false
+    }
     console.error(`[advert] Could not send advert to ${groupId}:`, error.message || error)
     const state = loadState()
     if (state.groups[groupId]) {
@@ -589,7 +617,7 @@ async function sendAdvert(sock, groupId, config, immediate = false) {
 
 async function tick() {
   const sock = activeSocket
-  if (!sock?.user) return
+  if (!sock?.user || storagePressureActive()) return
   const state = loadState()
   const now = Date.now()
   for (const [groupId, config] of Object.entries(state.groups)) {
@@ -973,6 +1001,9 @@ module.exports = {
   sendAdvert,
   handleChannelUpdate,
   outboundStatus: outboundQueue.snapshot,
+  isStorageFullError,
+  storagePressureActive,
+  resetStoragePressure: () => { storagePressureUntil = 0; storagePressureLoggedAt = 0 },
   attachAdvertScheduler,
   detachAdvertScheduler,
   tick

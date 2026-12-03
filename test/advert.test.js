@@ -30,6 +30,28 @@ test('advert interval parser enforces safe 10-minute to 30-day limits', () => {
   assert.equal(advert.parseInterval('soon'), null)
 })
 
+test('disk-full advert failures enter a cooldown without repeated sends', async () => {
+  advert.resetStoragePressure()
+  let attempts = 0
+  const sock = {
+    async sendMessage() {
+      attempts += 1
+      const error = new Error('ENOSPC: no space left on device')
+      error.code = 'ENOSPC'
+      throw error
+    }
+  }
+  try {
+    const config = { message: 'Storage test', intervalMs: 3600000 }
+    assert.equal(await advert.sendAdvert(sock, '123@g.us', config), false)
+    assert.equal(advert.storagePressureActive(), true)
+    assert.equal(await advert.sendAdvert(sock, '456@g.us', config), false)
+    assert.equal(attempts, 1)
+  } finally {
+    advert.resetStoragePressure()
+  }
+})
+
 test('advert help uses readable commands with no prefix and a custom prefix', async () => {
   const sock = mockSocket()
   const chatId = '254700000000@s.whatsapp.net'
