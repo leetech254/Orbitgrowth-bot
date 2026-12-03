@@ -39,15 +39,16 @@ test('owner menu keeps prefixes only on owner controls', () => {
   assert.match(output, /\.update/)
 })
 
-test('menu command is owner-only while customer help remains available', async () => {
+test('customer menu gives the support welcome while the full menu remains owner-only', async () => {
   const customerSock = fakeSocket()
   const handledCustomer = await handleBotControlCommand(customerSock, 'customer@s.whatsapp.net', null, 'menu', {
     prefix: '.',
     isOwnerOrSudoCheck: false
   })
   assert.equal(handledCustomer, true)
-  assert.match(customerSock.sent[0].payload.text, /control menu is available to the bot owner or sudo/i)
-  assert.match(customerSock.sent[0].payload.text, /help for customer support options/i)
+  assert.match(customerSock.sent[0].payload.text, /Welcome to Orbit Growth Support AI/i)
+  assert.match(customerSock.sent[0].payload.text, /social media boosting services/i)
+  assert.match(customerSock.sent[0].payload.text, /https:\/\/orbitgrowth\.co\.ke\//)
 
   const ownerSock = fakeSocket()
   const handledOwner = await handleBotControlCommand(ownerSock, 'owner@s.whatsapp.net', null, '.menu', {
