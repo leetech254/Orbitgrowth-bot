@@ -81,6 +81,31 @@ test('owner DM schedule lists active adverts and next broadcast times', async ()
   }
 })
 
+test('owner DM settings shows persistent advert policy and quick actions', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    advert.saveState({ version: 1, channelJids: ['777@newsletter'], channelForwardingEnabled: true, groups: {
+      '111@g.us': { enabled: true, intervalMs: 3600000, message: 'Active advert' },
+      '222@g.us': { enabled: false, intervalMs: 7200000, message: 'Paused advert' }
+    } })
+    const sock = socket()
+    const chatId = '254700000000@s.whatsapp.net'
+    const message = { key: { remoteJid: chatId }, message: { conversation: '.advert settings' } }
+    await advert.advertCommand(sock, chatId, message, '.advert settings', { isOwnerOrSudoCheck: true, isGroup: false })
+    const output = sock.sent.at(-1).payload.text
+    assert.match(output, /ADVERTISING SETTINGS/)
+    assert.match(output, /Configured groups: \*2\*/)
+    assert.match(output, /Enabled: \*1\*/)
+    assert.match(output, /Paused: \*1\*/)
+    assert.match(output, /Channel forwarding: \*ON/)
+    assert.match(output, /Interval range: \*10m–30d\*/)
+    assert.deepEqual(sock.sent.at(-1).payload.buttons.map(button => button.buttonId), ['.advert groups', '.advert schedule', '.advert channel status'])
+  } finally {
+    restore(advert.SETTINGS_PATH, original)
+  }
+})
+
 test('owner DM clear removes all group adverts but preserves channel settings', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

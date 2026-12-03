@@ -254,6 +254,7 @@ function advertHelp(context = {}) {
     `• ${example(' all on/off/status/now/clear')} — shortcut for all groups`,
     `• ${example(' clear')} — clear all group adverts from owner DM`,
     `• ${example(' clear 1,3')} — clear selected groups only`,
+    `• ${example(' settings')} — inspect persistent advert settings and delivery policy`,
     `• ${example(' schedule')} — show active adverts and next broadcast times`,
     `• ${example(' on/off/status/now/clear <group number>')} — manage one group`,
     `• ${example(' status')} — view all enabled groups`,
@@ -323,6 +324,37 @@ async function ownerDmStatus(state, sock) {
     return `${index + 1}. *${names.get(groupId) || 'Unnamed group'}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
   })
   return `📢 *ADVERT GROUPS*\n\n${lines.join('\n\n')}`
+}
+
+function ownerAdvertSettings(state) {
+  const groups = Object.values(state.groups || {}).filter((config) => config && (config.message || config.media) && config.intervalMs)
+  const enabled = groups.filter((config) => config.enabled === true).length
+  const selectedChannels = selectedChannelJids(state)
+  const queue = outboundQueue.snapshot()
+  return [
+    '⚙️ *ADVERTISING SETTINGS*',
+    '',
+    '*Persistent configuration*',
+    `• Storage: *${SETTINGS_PATH}*`,
+    `• Configured groups: *${groups.length}*`,
+    `• Enabled: *${enabled}*`,
+    `• Paused: *${groups.length - enabled}*`,
+    `• Channel forwarding: *${state.channelForwardingEnabled === true ? 'ON ✅' : 'OFF ⏸️'}*`,
+    `• Selected channels: *${selectedChannels.size}*`,
+    '',
+    '*Delivery policy*',
+    `• Interval range: *${formatInterval(MIN_INTERVAL_MS)}–${formatInterval(MAX_INTERVAL_MS)}*`,
+    `• Queue spacing: *${queue.minDelayMs}ms*`,
+    `• Queue limit: *${queue.maxPerWindow} messages/minute*`,
+    `• Queue pending: *${queue.pending}*`,
+    `• Recent deliveries: *${queue.recentPerMinute}*`,
+    '',
+    '*Quick actions*',
+    '• `.advert groups` — configure a group',
+    '• `.advert schedule` — review active schedules',
+    '• `.advert on` / `.advert off` — control all groups',
+    '• `.advert channel status` — manage channel forwarding'
+  ].join('\n')
 }
 
 function advertContentType(config = {}) {
@@ -590,6 +622,13 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
 
   if (!context.isGroup || !chatId.endsWith('@g.us')) {
     if (action === 'help') return reply(sock, chatId, message, advertHelp(context))
+    if (action === 'settings' || action === 'config') {
+      return replyInteractive(sock, chatId, message, ownerAdvertSettings(state), [
+        { id: '.advert groups', label: 'Configure groups' },
+        { id: '.advert schedule', label: 'View schedule' },
+        { id: '.advert channel status', label: 'Channel settings' }
+      ])
+    }
     if (action === 'groups' || action === 'list') {
       try {
         const groups = await fetchParticipatingGroups(sock)
