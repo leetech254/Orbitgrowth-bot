@@ -159,6 +159,8 @@ test('control center includes organized features and persists pairing mode', asy
     assert.match(page.body, /Control center/)
     assert.match(page.body, /WhatsApp is connected/)
     assert.match(page.body, /Bot features/)
+    assert.match(page.body, /Copy pairing code/)
+    assert.match(page.body, /navigator\.clipboard/)
     const settings = await request('GET', '/api/settings')
     assert.deepEqual(JSON.parse(settings.body), { ok: true, pairingMode: 'code', persistent: true })
     const changed = await request('POST', '/api/pairing/mode', { mode: 'qr' })
