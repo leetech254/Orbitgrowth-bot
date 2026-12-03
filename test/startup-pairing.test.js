@@ -21,9 +21,15 @@ test('logged-out auth is archived instead of being reused forever', () => {
   const auth = path.join(root, 'auth')
   fs.mkdirSync(auth, { recursive: true })
   fs.writeFileSync(path.join(auth, 'creds.json'), '{"registered":true}')
+  fs.writeFileSync(path.join(auth, 'advertisements.json'), '{"version":2,"groups":{"123@g.us":{"enabled":true}}}')
+  fs.writeFileSync(path.join(auth, '.channel-automation.json'), '{"accounts":{}}')
+  fs.writeFileSync(path.join(auth, 'advert-demo.jpg'), 'image')
   try {
     rotateAuthDirectory(auth)
     assert.equal(fs.existsSync(path.join(auth, 'creds.json')), false)
+    assert.equal(fs.existsSync(path.join(auth, 'advertisements.json')), true)
+    assert.equal(fs.existsSync(path.join(auth, '.channel-automation.json')), true)
+    assert.equal(fs.existsSync(path.join(auth, 'advert-demo.jpg')), true)
     assert.equal(fs.readdirSync(root).filter(name => name.startsWith('auth.logged-out-')).length, 1)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

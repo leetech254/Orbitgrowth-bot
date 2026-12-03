@@ -20,7 +20,7 @@ const sending = new Set()
 let storageWarningShown = false
 
 function ensureDir() {
-  fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true })
+  fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true, mode: 0o700 })
 }
 
 function requestDurableSync() {
@@ -35,11 +35,18 @@ function requestDurableSync() {
 function loadState() {
   try {
     const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'))
-    return parsed && typeof parsed === 'object' && parsed.groups && typeof parsed.groups === 'object'
-      ? parsed
-      : { version: 1, groups: {} }
+    if (!parsed || typeof parsed !== 'object' || !parsed.groups || typeof parsed.groups !== 'object' || Array.isArray(parsed.groups)) return { version: 2, groups: {}, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
+    const groups = {}
+    for (const [rawJid, rawConfig] of Object.entries(parsed.groups)) {
+      const jid = normalizeGroupJid(rawJid)
+      if (!jid || !rawConfig || typeof rawConfig !== 'object') continue
+      const intervalMs = Number(rawConfig.intervalMs)
+      groups[jid] = { ...rawConfig, enabled: rawConfig.enabled === true, intervalMs: Number.isFinite(intervalMs) ? intervalMs : 0, message: String(rawConfig.message || ''), media: rawConfig.media || null }
+    }
+    const channelJids = [...new Set((Array.isArray(parsed.channelJids) ? parsed.channelJids : [parsed.channelJid]).filter((jid) => /^\d+@newsletter$/.test(jid)))]
+    return { ...parsed, version: 2, groups, channelJids, channelJid: channelJids[0] || null, channelForwardingEnabled: parsed.channelForwardingEnabled === true, channelMessageIds: Array.isArray(parsed.channelMessageIds) ? parsed.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(parsed.channelDeliveryKeys) ? parsed.channelDeliveryKeys.filter(Boolean).slice(-500) : [] }
   } catch (_) {
-    return { version: 1, groups: {} }
+    return { version: 2, groups: {}, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
   }
 }
 
@@ -50,7 +57,9 @@ function saveState(state) {
     const selectedChannels = Array.isArray(state.channelJids)
       ? state.channelJids.filter((jid) => /^\d+@newsletter$/.test(jid))
       : (/^\d+@newsletter$/.test(state.channelJid || '') ? [state.channelJid] : [])
-    fs.writeFileSync(temporary, JSON.stringify({ version: 1, groups: state.groups, channelJids: selectedChannels, channelJid: selectedChannels[0] || null, channelForwardingEnabled: state.channelForwardingEnabled === true, channelMessageIds: Array.isArray(state.channelMessageIds) ? state.channelMessageIds.slice(-100) : [], channelDeliveryKeys: Array.isArray(state.channelDeliveryKeys) ? state.channelDeliveryKeys.slice(-500) : [] }, null, 2), { mode: 0o600 })
+    fs.writeFileSync(temporary, JSON.stringify({ version: 2, groups: state.groups || {}, channelJids: selectedChannels, channelJid: selectedChannels[0] || null, channelForwardingEnabled: state.channelForwardingEnabled === true, channelMessageIds: Array.isArray(state.channelMessageIds) ? state.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(state.channelDeliveryKeys) ? state.channelDeliveryKeys.filter(Boolean).slice(-500) : [], updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 })
+    const file = fs.openSync(temporary, 'r+')
+    try { fs.fsyncSync(file) } finally { fs.closeSync(file) }
     fs.renameSync(temporary, SETTINGS_PATH)
     requestDurableSync()
     return true
@@ -716,7 +725,8 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
       if (channelAction === 'status') {
         const available = availableChannelJids()
         const selected = selectedChannelJids(state)
-        return replyInteractive(sock, chatId, message, `📢 *CHANNEL ADVERT SETTINGS*\n\nForwarding: *${state.channelForwardingEnabled === true ? 'ON' : 'OFF'}*\nSelected: *${configuredChannelJids(state).size}* | Available: *${available.length}*\n\n${formatChannelList(available, selected)}\n\nCopy a channel ID above. Use .advert channel add <JID>, remove <JID|all>, or all.`, channelActionButtons())
+        const targetCount = enabledGroups(state).length
+        return replyInteractive(sock, chatId, message, `📢 *CHANNEL ADVERT SETTINGS*\n\nForwarding: *${state.channelForwardingEnabled === true ? 'ON' : 'OFF'}*\nSelected sources: *${configuredChannelJids(state).size}* | Available: *${available.length}*\nAdvert delivery targets: *${targetCount} enabled group(s)*\n\n${formatChannelList(available, selected)}\n\nOnly saved advert groups currently set to ON receive channel updates. Use .advert channel add <JID>, remove <JID|all>, or all.`, channelActionButtons())
       }
       if (channelAction === 'on' || channelAction === 'enable' || channelAction === 'start') {
         state.channelForwardingEnabled = true
@@ -752,6 +762,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
         else selected.delete(channelJid)
         state.channelJids = [...selected]
         if (channelAction === 'add') state.channelForwardingEnabled = true
+        if (channelAction === 'remove' && selected.size === 0) state.channelForwardingEnabled = false
         saveState(state)
         return reply(sock, chatId, message, `✅ Channel ${channelAction === 'add' ? 'added' : 'removed'}: ${channelJid}\nSelected sources: *${state.channelJids.length}*.`)
       }

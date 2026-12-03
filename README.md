@@ -39,6 +39,8 @@ The customer chat does not require a prefix. Examples:
 
 Use `.advert help` for advertising controls. Configure adverts from the owner account; adverts are OFF until explicitly configured and enabled. The minimum advert interval is 10 minutes.
 
+Advert configuration is saved atomically in `advertisements.json`, including selected group JIDs, ON/OFF state, interval, next delivery time, sent count, channel selections, and per-group channel-delivery keys. A restart does not reset selected groups. Channel forwarding is controlled separately with `.advert channel on`, `.advert channel add <channel JID>`, `.advert channel remove <channel JID|all>`, `.advert channel all`, and `.advert channel status`; every new selected-channel post is forwarded once to each advert group that is currently ON. Pausing a group pauses both scheduled adverts and channel forwarding for that group. If WhatsApp logs the account out, the bot archives only the invalid auth credentials and preserves the advert configuration and media for the next pairing.
+
 Outbound safety can be tuned with `OUTBOUND_MIN_DELAY_MS`, `OUTBOUND_MAX_PER_WINDOW`, `OUTBOUND_RATE_WINDOW_MS`, `OUTBOUND_MAX_RETRIES`, and `OUTBOUND_RETRY_BACKOFF_MS`. These controls reduce spam and rate-limit risk but cannot guarantee immunity from WhatsApp enforcement.
 
 ## Tests

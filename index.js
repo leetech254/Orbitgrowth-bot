@@ -53,9 +53,16 @@ function rotateAuthDirectory(directory = authDir) {
   fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 })
   if (fs.existsSync(directory)) {
     const backup = `${directory}.logged-out-${new Date().toISOString().replace(/[:.]/g, '-')}`
-    try { fs.renameSync(directory, backup); logger.warn({ backup }, 'Invalid WhatsApp session moved aside for fresh pairing') } catch (error) {
+    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || /^advert-[\w-]+\.jpg$/i.test(name))
+    try {
+      fs.renameSync(directory, backup)
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+      for (const name of preservedNames) fs.copyFileSync(path.join(backup, name), path.join(directory, name))
+      logger.warn({ backup, preserved: preservedNames.length }, 'Invalid WhatsApp session moved aside; advert configuration was preserved')
+    } catch (error) {
       logger.warn({ err: error }, 'Could not archive the invalid WhatsApp session; recreating its files in place')
       fs.rmSync(directory, { recursive: true, force: true })
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     }
   }
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
