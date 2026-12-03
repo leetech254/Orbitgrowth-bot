@@ -132,6 +132,21 @@ async function sendConnectionNotice(sock, text) {
   if (!chatId || !sock?.sendMessage) return
   await sock.sendMessage(chatId, { text }).catch(() => {})
 }
+function restartNoticeText() {
+  const owner = normalizeNumber(process.env.OWNER_NUMBER)
+  const prefix = configuredCommandPrefix()
+  return [
+    '✅ *Orbit Growth bot restarted successfully*',
+    '',
+    'Status: *ONLINE*',
+    'WhatsApp: *CONNECTED*',
+    'Response system: *READY AND RESPONDING*',
+    `Owner number: *${owner ? `+${owner}` : 'not configured'}*`,
+    `Command prefix: *${prefix || 'none (prefixless)'}*`,
+    '',
+    `Send *${prefix || ''}menu* to view all available features.`
+  ].join('\n')
+}
 function textOf(message) {
   let content = message?.message || {}
   for (let depth = 0; depth < 5 && content; depth += 1) {
@@ -247,7 +262,7 @@ async function start() {
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
       if (!connectedNoticeSent) {
         connectedNoticeSent = true
-        await sendConnectionNotice(sock, '✅ *Orbit Growth is connected*\n\nWhatsApp is online and the bot is ready. Send *menu* to view available features.')
+        await sendConnectionNotice(sock, restartNoticeText())
       }
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
@@ -329,4 +344,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, resolveAuthDir: () => authDir }

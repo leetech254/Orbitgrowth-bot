@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isSelfMessage, resolvePort, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -36,6 +36,27 @@ test('self-message guard blocks bot replies from re-entering command routing', (
   assert.equal(isSelfMessage(sock, { key: { fromMe: true, remoteJid: '254700000000@s.whatsapp.net' } }), true)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '123@g.us', participant: '254700000000@s.whatsapp.net' } }), true)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '254711111111@s.whatsapp.net' } }), false)
+})
+
+test('restart notice reports owner, prefix, connection, and response readiness', () => {
+  const previousOwner = process.env.OWNER_NUMBER
+  const previousPrefix = process.env.COMMAND_PREFIX
+  try {
+    process.env.OWNER_NUMBER = '254712345678'
+    process.env.COMMAND_PREFIX = '!!'
+    const notice = restartNoticeText()
+    assert.match(notice, /restarted successfully/i)
+    assert.match(notice, /ONLINE/)
+    assert.match(notice, /CONNECTED/)
+    assert.match(notice, /READY AND RESPONDING/)
+    assert.match(notice, /\+254712345678/)
+    assert.match(notice, /!!/)
+  } finally {
+    if (previousOwner === undefined) delete process.env.OWNER_NUMBER
+    else process.env.OWNER_NUMBER = previousOwner
+    if (previousPrefix === undefined) delete process.env.COMMAND_PREFIX
+    else process.env.COMMAND_PREFIX = previousPrefix
+  }
 })
 
 test('auth storage falls back from a stale hosted /app path to a writable project path', () => {
