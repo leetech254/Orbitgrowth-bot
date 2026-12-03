@@ -132,6 +132,20 @@ test('advert command preserves multiline message formatting', async () => {
   }
 })
 
+test('advert command preserves WhatsApp formatting and intentional spacing after the separator', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    const sock = mockSocket()
+    await advert.advertCommand(sock, '123@g.us', message(), '.advert set 1h |   *Bold offer*   today\n\tCall  now', { isOwnerOrSudoCheck: true, isGroup: true })
+    assert.equal(advert.loadState().groups['123@g.us'].message, '  *Bold offer*   today\n\tCall  now')
+    assert.match(advert.loadState().groups['123@g.us'].message, /\*Bold offer\*/)
+  } finally {
+    if (original === null) fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    else fs.writeFileSync(advert.SETTINGS_PATH, original)
+  }
+})
+
 test('owner DM can inspect and immediately broadcast to enabled groups', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

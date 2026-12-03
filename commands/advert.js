@@ -134,7 +134,7 @@ function captionFromCommand(message, fallback = '') {
 function captionAfterSeparator(payload, separator) {
   // Remove only the conventional space immediately after `|`; preserve every
   // additional space, newline, and character supplied by the user.
-  return String(payload || '').slice(separator + 1).replace(/^\s/, '')
+  return String(payload || '').slice(separator + 1).replace(/^ /, '')
 }
 
 function textAfterFirstToken(value) {
