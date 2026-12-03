@@ -230,6 +230,39 @@ test('customer replies show bounded typing presence first and suppress identical
   assert.match(sent[0].payload.text, /order ID/i)
 })
 
+test('owner Orbit Growth replies are immediate without customer typing or deduplication', async () => {
+  const jid = '254700000001@s.whatsapp.net'
+  const sent = []
+  const presence = []
+  const sock = {
+    sent,
+    async sendPresenceUpdate(state, chatId) { presence.push({ state, chatId }) },
+    async sendMessage(chatId, payload, options) {
+      sent.push({ chatId, payload, options })
+      return { key: { id: String(sent.length) } }
+    }
+  }
+  const message = { key: { remoteJid: jid }, message: { conversation: 'order' } }
+  const previousKey = process.env.ORBIT_GROWTH_API_KEY
+  const previousFetch = global.fetch
+  process.env.ORBIT_GROWTH_API_KEY = 'owner-fast-test-key'
+  global.fetch = async () => fakeResponse({ order: { orderId: 'OG-FAST', status: 'Processing' } })
+  try {
+    const startedAt = Date.now()
+    await orbit.orbitGrowthCommand(sock, jid, message, 'order OG-FAST', { isGroup: false, prefix: '.', isOwnerOrSudoCheck: true })
+    const elapsed = Date.now() - startedAt
+    assert.ok(elapsed < 300, `owner response took ${elapsed}ms`)
+    assert.deepEqual(presence, [])
+    assert.equal(sent.length, 2)
+    assert.match(sent[0].payload.text, /checking order/i)
+    assert.match(sent[1].payload.text, /ORDER UPDATE/)
+  } finally {
+    if (previousKey === undefined) delete process.env.ORBIT_GROWTH_API_KEY
+    else process.env.ORBIT_GROWTH_API_KEY = previousKey
+    global.fetch = previousFetch
+  }
+})
+
 test('order formatting includes Nairobi order and completion times with a readable status', () => {
   const text = orbit.formatOrder({ order: {
     orderId: 'OG-77',

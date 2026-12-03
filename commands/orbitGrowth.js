@@ -432,7 +432,8 @@ function customerSupportMessage(sock, chatId, text) {
   return lines.join('\n')
 }
 
-async function sendCustomer(sock, chatId, message, text) {
+async function sendCustomer(sock, chatId, message, text, context = {}) {
+  if (context.isOwnerOrSudoCheck === true) return send(sock, chatId, message, text)
   return sendCustomerMessage(sock, chatId, message, customerSupportMessage(sock, chatId, text), text)
 }
 
@@ -482,7 +483,7 @@ async function escalateCustomer(sock, chatId, message, question, context = {}) {
   const customerText = ticket.messageCount === 1
     ? [`I’ve created a support ticket for your question. Reference: *${ticket.reference}*`, 'A support team member will review the details and follow up. If this is about an order, please also send the order ID so the team can investigate faster.', '', `Your message: “${excerpt}”`]
     : [`I’ve added this message to your existing support ticket *${ticket.reference}* (message #${ticket.messageCount}).`, 'The support team will review the full conversation together and follow up with you.', '', `Added message: “${excerpt}”`]
-  return sendCustomer(sock, chatId, message, customerText.join('\n'))
+  return sendCustomer(sock, chatId, message, customerText.join('\n'), context)
 }
 
 function customerReplyText(chatId, topic, text, repeatText) {
@@ -507,6 +508,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   const rest = String(parsed.rest || '').trim()
   const isGroup = context.isGroup === true || String(chatId).endsWith('@g.us')
   const settings = context.settings || orbitGrowthSettings
+  const replyCustomer = text => sendCustomer(sock, chatId, message, text, context)
 
   if (['on', 'off', 'status'].includes(action)) {
     if (!context.isOwnerOrSudoCheck) {
@@ -544,13 +546,13 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   }
 
   if (action === 'faq') {
-    if (!settings.isEnabled()) return sendCustomer(sock, chatId, message, '🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
+    if (!settings.isEnabled()) return replyCustomer('🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
     const answer = faqResponse(rest.toLowerCase(), parsed.detail?.question || '')
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
       : 'I can still help. Reply with an order ID or ask about delivery, payment, refunds, cancellation, pricing, or security.'
-    return sendCustomer(sock, chatId, message, customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText))
+    return replyCustomer(customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText))
   }
 
   if (action === 'escalate') {
@@ -558,51 +560,51 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   }
 
   if (action === 'order' || action === 'lookup') {
-    if (!settings.isEnabled()) return sendCustomer(sock, chatId, message, '🕒 Orbit Growth order assistance is temporarily paused. Please try again later or visit our WhatsApp channel for updates.')
+    if (!settings.isEnabled()) return replyCustomer('🕒 Orbit Growth order assistance is temporarily paused. Please try again later or visit our WhatsApp channel for updates.')
     if (!rest) {
       setPendingCustomerLookup(chatId, 'orderId')
-      return sendCustomer(sock, chatId, message, 'Please reply with your Orbit Growth order ID (for example, `OG-12345`). To check all orders instead, reply `all`; I will then ask for the checkout email.')
+      return replyCustomer('Please reply with your Orbit Growth order ID (for example, `OG-12345`). To check all orders instead, reply `all`; I will then ask for the checkout email.')
     }
-    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
+    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return replyCustomer('⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
     clearPendingCustomerLookup(chatId)
-    await sendCustomer(sock, chatId, message, `🔎 I’m checking order *#${shorten(rest, 80)}* now. I’ll send the latest status shortly.`)
+    await replyCustomer(`🔎 I’m checking order *#${shorten(rest, 80)}* now. I’ll send the latest status shortly.`)
     try {
       const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest)
       const body = isEmail ? { customerEmail: rest } : { orderId: rest }
       const { response, data } = await lookupOrders(body)
-      if (!response.ok) return sendCustomer(sock, chatId, message, serviceError(response.status))
+      if (!response.ok) return replyCustomer(serviceError(response.status))
       const output = normalizeLookupResult(data)
-      return sendCustomer(sock, chatId, message, output || '📦 No matching order was found. Check the order ID and try again.')
+      return replyCustomer(output || '📦 No matching order was found. Check the order ID and try again.')
     } catch (error) {
-      if (error.message === 'NOT_CONFIGURED') return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
-      if (error.name === 'TimeoutError' || error.name === 'AbortError') return sendCustomer(sock, chatId, message, '⏳ The order lookup timed out. Please try again shortly.')
+      if (error.message === 'NOT_CONFIGURED') return replyCustomer('⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') return replyCustomer('⏳ The order lookup timed out. Please try again shortly.')
       console.error('[orbit-growth] Order lookup failed:', error.message || error)
-      return sendCustomer(sock, chatId, message, '❌ Order lookup is temporarily unavailable. Please try again later.')
+      return replyCustomer('❌ Order lookup is temporarily unavailable. Please try again later.')
     }
   }
 
   if (action === 'orders') {
-    if (!settings.isEnabled()) return sendCustomer(sock, chatId, message, '🕒 Orbit Growth order assistance is temporarily paused. Please try again later or visit our WhatsApp channel for updates.')
+    if (!settings.isEnabled()) return replyCustomer('🕒 Orbit Growth order assistance is temporarily paused. Please try again later or visit our WhatsApp channel for updates.')
     if (!rest) {
       setPendingCustomerLookup(chatId, 'email')
-      return sendCustomer(sock, chatId, message, 'Please reply with the email address you used at checkout so I can look up all your orders. For one order, reply with its order ID instead.')
+      return replyCustomer('Please reply with the email address you used at checkout so I can look up all your orders. For one order, reply with its order ID instead.')
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest)) {
       setPendingCustomerLookup(chatId, 'email')
-      return sendCustomer(sock, chatId, message, 'Please reply with a valid checkout email address to list all orders. You can send one order ID instead.')
+      return replyCustomer('Please reply with a valid checkout email address to list all orders. You can send one order ID instead.')
     }
-    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
+    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return replyCustomer('⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
     clearPendingCustomerLookup(chatId)
-    await sendCustomer(sock, chatId, message, '🔎 I’m checking your orders now. I’ll send the latest status shortly.')
+    await replyCustomer('🔎 I’m checking your orders now. I’ll send the latest status shortly.')
     try {
       const { response, data } = await lookupOrders({ customerEmail: rest })
-      if (!response.ok) return sendCustomer(sock, chatId, message, serviceError(response.status))
-      return sendCustomer(sock, chatId, message, formatOrders(data))
+      if (!response.ok) return replyCustomer(serviceError(response.status))
+      return replyCustomer(formatOrders(data))
     } catch (error) {
-      if (error.message === 'NOT_CONFIGURED') return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
-      if (error.name === 'TimeoutError' || error.name === 'AbortError') return sendCustomer(sock, chatId, message, '⏳ The order lookup timed out. Please try again shortly.')
+      if (error.message === 'NOT_CONFIGURED') return replyCustomer('⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') return replyCustomer('⏳ The order lookup timed out. Please try again shortly.')
       console.error('[orbit-growth] Order list lookup failed:', error.message || error)
-      return sendCustomer(sock, chatId, message, '❌ Order lookup is temporarily unavailable. Please try again later.')
+      return replyCustomer('❌ Order lookup is temporarily unavailable. Please try again later.')
     }
   }
 
