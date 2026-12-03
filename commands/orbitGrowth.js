@@ -21,11 +21,22 @@ function commandName(context = {}) {
   return `${configuredPrefix(context)}orbit`
 }
 
+function normalizeOrderIdentifier(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^(?:id|number|no\.?)\s*/i, '')
+    .replace(/^(?:is|:|-|#)\s*/i, '')
+    .replace(/\s+(?:status|details?)$/i, '')
+    .trim()
+    .replace(/^#/, '')
+    .trim()
+}
+
 function parsePrefixlessRequest(userMessage) {
   const raw = String(userMessage || '').trim()
-  const order = raw.match(/^(?:(?:orbit(?:\s+growth)?|orbitgrowth)\s+)?(?:(?:check|track|lookup|find)\s+(?:my\s+)?|my\s+)?(all\s+)?(orders?)(?:\s+(?:status|details))?(?:\s+([\s\S]+))?$/i)
+  const order = raw.match(/^(?:(?:orbit(?:\s+growth)?|orbitgrowth)\s+)?(?:(?:(?:please|can you|could you|i want to|i need to)\s+)?(?:check|track|lookup|look\s+up|find|show|tell me|what(?:'s|\s+is)|where(?:'s|\s+is)|status\s+of)\s+)?(?:(?:my|the)\s+)?(all\s+)?(?:(?:my|the)\s+)?(orders?)(?:\s+(?:status|details?))?(?:\s+([\s\S]+))?$/i)
   if (order) {
-    const rest = (order[3] || '').trim().replace(/^(?:(?:for|by)\s+)?(?:(?:customer\s+)?email\s+)?/i, '')
+    const rest = normalizeOrderIdentifier((order[3] || '').trim().replace(/^(?:(?:for|by)\s+)?(?:(?:customer\s+)?email\s+)?/i, ''))
     const hasAllKeyword = /^all(?:\s+|$)/i.test(rest)
     const isAllOrders = Boolean(order[1]) || order[2].toLowerCase() === 'orders' || hasAllKeyword
     const identifier = hasAllKeyword ? rest.replace(/^all\s*/i, '').trim() : rest
@@ -52,6 +63,11 @@ function parseCommand(userMessage, context = {}) {
   if (control) return control
   const prefixless = parsePrefixlessRequest(raw)
   if (prefixless) return prefixless
+  const question = parseCustomerQuestion(raw)
+  if (question) {
+    if (question.topic === 'order_status' && question.orderId) return { action: 'order', rest: question.orderId }
+    return { action: 'faq', rest: question.topic }
+  }
   const remainder = raw.replace(new RegExp(`^(?:${escapedPrefix}\\s*)?orbit(?=\\s|$)`, 'i'), '').trimStart()
   const match = remainder.match(/^(\S+)(?:\s+([\s\S]*))?$/)
   return { action: (match?.[1] || 'help').toLowerCase(), rest: match?.[2] || '' }
@@ -233,7 +249,7 @@ function parsePendingCustomerInput(chatId, value) {
   if (/^(?:all|all\s+orders?|orders?)$/i.test(text)) return { action: 'orders', rest: '' }
   const email = text.match(/^(?:all\s+orders?\s+)?([^\s@]+@[^\s@]+\.[^\s@]+)$/i)?.[1]
   if (email && pending.type === 'email') return { action: 'orders', rest: email }
-  const orderId = text.match(/^(?:(?:my\s+)?order\s*(?:(?:id|number|no\.?)\s*[:#-]?\s*)?|#)?([a-z0-9][a-z0-9_-]{2,})$/i)?.[1]
+  const orderId = text.match(/^(?:(?:my\s+)?order\s*(?:(?:id|number|no\.?)\s*[:#-]?\s*)?|#)?([a-z0-9][a-z0-9_-]{1,})$/i)?.[1]
   if (orderId && ['orderId', 'email'].includes(pending.type) && /[\d-]/.test(orderId)) return { action: 'order', rest: orderId }
   return null
 }

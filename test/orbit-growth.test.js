@@ -46,6 +46,12 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCommand('order all', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('order all lee@example.com', { prefix: '!' }), { action: 'orders', rest: 'lee@example.com' })
   assert.deepEqual(orbit.parseCommand('check all orders for customer email lee@example.com', { prefix: '!' }), { action: 'orders', rest: 'lee@example.com' })
+  assert.deepEqual(orbit.parseCommand('my order 24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('order #24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('order number 24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('check all my orders', { prefix: '!' }), { action: 'orders', rest: '' })
+  assert.deepEqual(orbit.parseCommand('where is my order 24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('where is my order', { prefix: '!' }), { action: 'order', rest: '' })
   assert.deepEqual(orbit.parseCommand('orders lee@example.com', { prefix: '!' }), { action: 'orders', rest: 'lee@example.com' })
   assert.deepEqual(orbit.parseCommand('orbit growth order OG-123', { prefix: '!' }), { action: 'order', rest: 'OG-123' })
   assert.deepEqual(orbit.parseCommand('support reply T-4 | Done', { prefix: '!' }), { action: 'reply', rest: 'T-4 | Done' })
@@ -58,6 +64,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
+  assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)
 })
 
 test('owner/sudo can toggle Orbit Growth without a prefix and customer lookups pause safely', async () => {
@@ -123,6 +130,7 @@ test('customer is prompted for an order ID and can switch to all orders with che
     await orbit.orbitGrowthCommand(sock, jid, message, 'track my order', { isGroup: false, prefix: '!' })
     assert.match(sock.sent.at(-1).payload.text, /reply with your Orbit Growth order ID/i)
     assert.deepEqual(orbit.parsePendingCustomerInput(jid, 'OG-991'), { action: 'order', rest: 'OG-991' })
+    assert.deepEqual(orbit.parsePendingCustomerInput(jid, '24'), { action: 'order', rest: '24' })
     assert.deepEqual(orbit.parsePendingCustomerInput(jid, 'all'), { action: 'orders', rest: '' })
 
     await orbit.orbitGrowthCommand(sock, jid, message, 'order all', { isGroup: false, prefix: '!' })
@@ -186,6 +194,37 @@ test('customer can privately look up an order by ID and receives a concise, priv
       assert.doesNotMatch(text, /Private street/)
     } finally {
       global.fetch = originalFetch
+    }
+  })
+})
+
+test('natural customer order phrases all reach the private lookup flow', async () => {
+  await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key' }, async () => {
+    const originalFetch = global.fetch
+    const jid = '254700000001@s.whatsapp.net'
+    const requests = []
+    global.fetch = async (url, options) => {
+      requests.push({ url, options })
+      return fakeResponse({ order: { orderId: '24', status: 'Processing' } })
+    }
+    try {
+      for (const phrase of ['my order 24', 'order 24', 'order #24', 'order number 24', 'check my order 24', 'where is my order 24']) {
+        const sock = fakeSocket()
+        const message = { key: { remoteJid: jid }, message: { conversation: phrase } }
+        await orbit.orbitGrowthCommand(sock, jid, message, phrase, { isGroup: false, prefix: '!' })
+        assert.match(sock.sent.at(-1).payload.text, /ORDER UPDATE/)
+      }
+      assert.equal(requests.length, 6)
+      for (const request of requests) assert.deepEqual(JSON.parse(request.options.body), { orderId: '24' })
+
+      const promptSocket = fakeSocket()
+      const promptMessage = { key: { remoteJid: jid }, message: { conversation: 'order' } }
+      await orbit.orbitGrowthCommand(promptSocket, jid, promptMessage, 'order', { isGroup: false, prefix: '!' })
+      assert.match(promptSocket.sent.at(-1).payload.text, /reply with your Orbit Growth order ID/i)
+      assert.equal(requests.length, 6)
+    } finally {
+      global.fetch = originalFetch
+      orbit.clearPendingCustomerLookup(jid)
     }
   })
 })
