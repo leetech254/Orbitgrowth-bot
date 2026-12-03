@@ -95,6 +95,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('What social media services do you offer?'), { topic: 'services' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do I sign up?'), { topic: 'account' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do I top up my wallet?'), { topic: 'wallet' })
+  assert.deepEqual(orbit.parseCustomerQuestion('My wallet top up failed'), { topic: 'support_followup', question: 'My wallet top up failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('Why was my payment charged but my order is still not working?'), { topic: 'support_followup', question: 'Why was my payment charged but my order is still not working' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
   assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)

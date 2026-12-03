@@ -281,7 +281,7 @@ function parseCustomerQuestion(value) {
   if (/^(?:ok(?:ay)?|alright|all right|aright|got it|understood|noted|sure|yes|yep|yeah|fine|sounds good|that's fine|no problem|no worries)[!.]*$/i.test(text)) return { topic: 'acknowledgement' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
-  if (text.length > 90 || /\b(?:why|problem|issue|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text) || /\bpayment\b.*\b(?:failed|failure)\b/i.test(text)) {
+  if (text.length > 90 || /\b(?:why|problem|issue|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text) || /\bpayment\b.*\b(?:failed|failure)\b/i.test(text) || /\b(?:wallet|top[ -]?up|m-?pesa|mpesa|paystack)\b.*\b(?:failed|failure|reversed|missing|not received|charged)\b/i.test(text)) {
     return { topic: 'support_followup', question: text }
   }
   if (/\b(?:deliver(?:y|ed)|not delivered|not received|haven't received|shipping|tracking|track|parcel|package|order status|order update|order completed|completion|complete|fulfilled|fulfil?led|filled|cancelled|canceled|failed|failure|where is my order|my order is|how long)\b/i.test(text)) return { topic: 'order_status', orderId }
