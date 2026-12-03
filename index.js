@@ -112,6 +112,8 @@ function isSelfMessage(sock, message) {
   if (message?.key?.fromMe === true) return true
   const account = normalizeNumber(String(sock?.user?.id || sock?.user?.jid || '').split('@')[0].split(':')[0])
   if (!account) return false
+  const remoteJid = normalizeNumber(String(message?.key?.remoteJid || '').split('@')[0].split(':')[0])
+  if (remoteJid && (remoteJid === account || remoteJid.endsWith(account) || account.endsWith(remoteJid))) return false
   // A message sent from the owner's phone to the linked account can use the
   // bot's own remoteJid while still having fromMe=false. Do not discard that
   // self-chat; only a participant/sender identity proves it came from the bot.
