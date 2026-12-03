@@ -1,17 +1,31 @@
 'use strict'
 
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
+const { rotateAuthDirectory } = require('../index')
 
 test('auth storage falls back from a stale hosted /app path to a writable project path', () => {
   const root = path.join(os.tmpdir(), `orbit-auth-${process.pid}`)
   assert.equal(resolveAuthDir({ PORT: '8000', P_SERVER_UUID: 'server', AUTH_DIR: '/app/auth', PWD: root }), path.resolve('auth'))
   assert.equal(isWritableDirectory(root), true)
+})
+
+test('logged-out auth is archived instead of being reused forever', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-logout-'))
+  const auth = path.join(root, 'auth')
+  fs.mkdirSync(auth, { recursive: true })
+  fs.writeFileSync(path.join(auth, 'creds.json'), '{"registered":true}')
+  try {
+    rotateAuthDirectory(auth)
+    assert.equal(fs.existsSync(path.join(auth, 'creds.json')), false)
+    assert.equal(fs.readdirSync(root).filter(name => name.startsWith('auth.logged-out-')).length, 1)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('pairing server exposes health and does not leak QR or codes through health', async () => {

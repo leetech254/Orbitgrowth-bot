@@ -48,6 +48,18 @@ function remember(messageId) {
   seenMessages.set(messageId, now)
   return false
 }
+
+function rotateAuthDirectory(directory = authDir) {
+  fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 })
+  if (fs.existsSync(directory)) {
+    const backup = `${directory}.logged-out-${new Date().toISOString().replace(/[:.]/g, '-')}`
+    try { fs.renameSync(directory, backup); logger.warn({ backup }, 'Invalid WhatsApp session moved aside for fresh pairing') } catch (error) {
+      logger.warn({ err: error }, 'Could not archive the invalid WhatsApp session; recreating its files in place')
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+  }
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+}
 function setupPairingServer() {
   if (pairingServer || !process.env.PORT) return Promise.resolve()
   const port = Number(process.env.PORT)
@@ -77,7 +89,7 @@ async function start() {
   runtime.ready = true
   runtime.connection = 'connecting'
   runtime.error = ''
-  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }, logger, printQRInTerminal: !process.env.PORT, markOnlineOnConnect: false, syncFullHistory: false })
+  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }, logger, markOnlineOnConnect: false, syncFullHistory: false })
   activeSocket = sock
   starting = false
   sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
@@ -104,8 +116,14 @@ async function start() {
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), 3000)
         reconnectTimer.unref?.()
       } else {
-        runtime.registered = false; runtime.error = 'WhatsApp session logged out. Use the pairing page to link again.'
-        logger.error('WhatsApp session logged out; pair again to continue.')
+        runtime.registered = false
+        runtime.error = 'The saved WhatsApp session was logged out. A fresh pairing window is starting.'
+        if (pairingServer) pairingServer.setQr('')
+        rotateAuthDirectory()
+        logger.warn('WhatsApp session logged out; invalid credentials were archived and fresh pairing is starting.')
+        clearTimeout(reconnectTimer)
+        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Fresh pairing restart failed') }), 1000)
+        reconnectTimer.unref?.()
       }
     }
   })
@@ -139,4 +157,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, isOwner, runtime, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
