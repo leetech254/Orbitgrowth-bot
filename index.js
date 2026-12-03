@@ -109,10 +109,18 @@ function isAdvertCommand(text, prefix = configuredCommandPrefix()) {
   return new RegExp(pattern, 'i').test(raw)
 }
 function isSelfMessage(sock, message) {
-  if (message?.key?.fromMe === true) return true
   const account = normalizeNumber(String(sock?.user?.id || sock?.user?.jid || '').split('@')[0].split(':')[0])
-  if (!account) return false
   const remoteJid = normalizeNumber(String(message?.key?.remoteJid || '').split('@')[0].split(':')[0])
+  if (message?.key?.fromMe === true) {
+    // WhatsApp marks manually typed messages in the linked account's
+    // "Message yourself" chat as fromMe=true. Only suppress self-chat
+    // messages whose IDs were actually created by this bot process.
+    if (account && remoteJid && (remoteJid === account || remoteJid.endsWith(account) || account.endsWith(remoteJid))) {
+      return Boolean(sock?._orbitGrowthSentMessageIds?.has(message.key?.id))
+    }
+    return true
+  }
+  if (!account) return false
   if (remoteJid && (remoteJid === account || remoteJid.endsWith(account) || account.endsWith(remoteJid))) return false
   // A message sent from the owner's phone to the linked account can use the
   // bot's own remoteJid while still having fromMe=false. Do not discard that
@@ -251,6 +259,18 @@ async function start() {
     connectTimeoutMs: 60_000,
     keepAliveIntervalMs: Number(process.env.WA_KEEPALIVE_MS || 10_000)
   })
+  const sentMessageIds = new Set()
+  sock._orbitGrowthSentMessageIds = sentMessageIds
+  const originalSendMessage = sock.sendMessage.bind(sock)
+  sock.sendMessage = async (...args) => {
+    const result = await originalSendMessage(...args)
+    const messageId = result?.key?.id
+    if (messageId) {
+      sentMessageIds.add(messageId)
+      setTimeout(() => sentMessageIds.delete(messageId), 10 * 60 * 1000).unref?.()
+    }
+    return result
+  }
   activeSocket = sock
   starting = false
   let connectedNoticeSent = false
