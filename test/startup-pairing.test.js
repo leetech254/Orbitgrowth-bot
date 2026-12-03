@@ -8,7 +8,14 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { rotateAuthDirectory } = require('../index')
+const { isSelfMessage, rotateAuthDirectory } = require('../index')
+
+test('self-message guard blocks bot replies from re-entering command routing', () => {
+  const sock = { user: { id: '254700000000:1@s.whatsapp.net' } }
+  assert.equal(isSelfMessage(sock, { key: { fromMe: true, remoteJid: '254700000000@s.whatsapp.net' } }), true)
+  assert.equal(isSelfMessage(sock, { key: { remoteJid: '123@g.us', participant: '254700000000@s.whatsapp.net' } }), true)
+  assert.equal(isSelfMessage(sock, { key: { remoteJid: '254711111111@s.whatsapp.net' } }), false)
+})
 
 test('auth storage falls back from a stale hosted /app path to a writable project path', () => {
   const root = path.join(os.tmpdir(), `orbit-auth-${process.pid}`)

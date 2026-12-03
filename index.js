@@ -29,6 +29,14 @@ function saveChannelState(state) {
   fs.renameSync(temporary, channelStatePath)
 }
 function normalizeNumber(value) { return String(value || '').replace(/\D/g, '') }
+function isSelfMessage(sock, message) {
+  if (message?.key?.fromMe === true) return true
+  const account = normalizeNumber(String(sock?.user?.id || sock?.user?.jid || '').split('@')[0].split(':')[0])
+  if (!account) return false
+  return [message?.key?.remoteJid, message?.key?.participant, message?.key?.senderPn, message?.key?.participantPn]
+    .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
+    .some(number => number && (number === account || number.endsWith(account) || account.endsWith(number)))
+}
 function isOwner(sock, message) {
   if (message?.key?.fromMe) return true
   const configured = normalizeNumber(process.env.OWNER_NUMBER)
@@ -146,6 +154,10 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!['notify', 'append'].includes(type)) return
     for (const message of messages || []) {
+      // Baileys emits our own sends through messages.upsert too. Never feed
+      // bot-generated order replies, adverts, or status text back into the
+      // command routers, which would otherwise create loops.
+      if (isSelfMessage(sock, message)) continue
       if (!message?.message || remember(message.key?.id)) continue
       const chatId = message.key?.remoteJid
       if (!chatId) continue
@@ -172,4 +184,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
