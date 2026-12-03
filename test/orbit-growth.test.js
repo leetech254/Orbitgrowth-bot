@@ -53,6 +53,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCommand('all', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('All orders', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('where is my order 24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('My order OG-CAN was canceled', { prefix: '!' }), { action: 'order', rest: 'OG-CAN' })
+  assert.deepEqual(orbit.parseCommand('Order OG-DEL was delivered', { prefix: '!' }), { action: 'order', rest: 'OG-DEL' })
   assert.deepEqual(orbit.parseCommand('where is my order', { prefix: '!' }), { action: 'order', rest: '' })
   assert.deepEqual(orbit.parseCommand('orders lee@example.com', { prefix: '!' }), { action: 'orders', rest: 'lee@example.com' })
   assert.deepEqual(orbit.parseCommand('orbit growth order OG-123', { prefix: '!' }), { action: 'order', rest: 'OG-123' })

@@ -8,6 +8,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Customers can ask `What can you do?`, `show all features`, `customer options`, or `available services` to receive the complete customer-safe feature menu without seeing owner controls.
 - Order questions recognize delivered, not delivered, not received, cancelled, failed, completed, fulfilled, filled, delayed, tracking, and still-processing wording; replies explain the relevant next step and request an order ID for private verification.
 - Customer replies show a short WhatsApp typing presence before delivery, then switch to paused; identical responses are suppressed for 30 seconds per active session to reduce spam without affecting a fresh reconnect.
+- Customer order lookups use a bounded provider queue (two concurrent requests by default). Adjust `ORBIT_GROWTH_MAX_CONCURRENT_LOOKUPS` from 1 to 10 when the Orbit Growth API capacity allows it; natural phrases such as `Order OG-123 was canceled` send only `OG-123` to the private lookup API.
 - Complex or unclassified customer questions are preserved with a support reference, forwarded to the owner chat for follow-up, and acknowledged with the customer's actual message instead of a repeated generic fallback.
 - Order lookup by order ID and all-order lookup by checkout email through the Orbit Growth API.
 - Owner-only support-ticket replies.

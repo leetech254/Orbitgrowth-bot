@@ -16,6 +16,31 @@ const pendingCustomerLookups = new Map()
 const recentCustomerReplies = new Map()
 const recentCustomerSends = new WeakMap()
 const recentCustomerEscalations = new Map()
+const orderLookupQueue = []
+let activeOrderLookups = 0
+
+function orderLookupLimit() {
+  const configured = Number(process.env.ORBIT_GROWTH_MAX_CONCURRENT_LOOKUPS || 2)
+  return Number.isInteger(configured) && configured > 0 && configured <= 10 ? configured : 2
+}
+
+function drainOrderLookupQueue() {
+  while (activeOrderLookups < orderLookupLimit() && orderLookupQueue.length) {
+    const next = orderLookupQueue.shift()
+    activeOrderLookups += 1
+    Promise.resolve().then(next.task).then(next.resolve, next.reject).finally(() => {
+      activeOrderLookups -= 1
+      drainOrderLookupQueue()
+    })
+  }
+}
+
+function lookupOrders(body) {
+  return new Promise((resolve, reject) => {
+    orderLookupQueue.push({ task: () => postJson(ORDERS_LOOKUP_PATH, body), resolve, reject })
+    drainOrderLookupQueue()
+  })
+}
 
 function configuredPrefix(context = {}) {
   const value = Object.prototype.hasOwnProperty.call(context, 'prefix')
@@ -33,6 +58,7 @@ function normalizeOrderIdentifier(value) {
     .trim()
     .replace(/^(?:id|number|no\.?)\s*/i, '')
     .replace(/^(?:is|:|-|#)\s*/i, '')
+    .replace(/\s+(?:(?:is|was|has been|has|have been|were)\s+)?(?:not\s+delivered|not\s+received|delivered|received|cancelled|canceled|failed|completed|fulfilled|filled|processing|pending)(?:\b.*)?$/i, '')
     .replace(/\s+(?:status|details?)$/i, '')
     .trim()
     .replace(/^#/, '')
@@ -510,7 +536,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     try {
       const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest)
       const body = isEmail ? { customerEmail: rest } : { orderId: rest }
-      const { response, data } = await postJson(ORDERS_LOOKUP_PATH, body)
+      const { response, data } = await lookupOrders(body)
       if (!response.ok) return sendCustomer(sock, chatId, message, serviceError(response.status))
       const output = normalizeLookupResult(data)
       return sendCustomer(sock, chatId, message, output || '📦 No matching order was found. Check the order ID and try again.')
@@ -534,7 +560,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     }
     clearPendingCustomerLookup(chatId)
     try {
-      const { response, data } = await postJson(ORDERS_LOOKUP_PATH, { customerEmail: rest })
+      const { response, data } = await lookupOrders({ customerEmail: rest })
       if (!response.ok) return sendCustomer(sock, chatId, message, serviceError(response.status))
       return sendCustomer(sock, chatId, message, formatOrders(data))
     } catch (error) {
