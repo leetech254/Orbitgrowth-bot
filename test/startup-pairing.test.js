@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -105,6 +105,12 @@ test('transient stream acknowledgements preserve the linked session', () => {
   assert.equal(shouldStartFreshPairing({ statusCode: 408, message: 'QR refs attempts ended' }, 408), false)
 })
 
+test('transport watchdog recognizes a closed WebSocket without rejecting test doubles', () => {
+  assert.equal(socketTransportIsOpen({ ws: { readyState: 1 } }), true)
+  assert.equal(socketTransportIsOpen({ ws: { readyState: 3 } }), false)
+  assert.equal(socketTransportIsOpen({}), true)
+})
+
 test('logged-out auth is archived instead of being reused forever', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-logout-'))
   const auth = path.join(root, 'auth')
@@ -131,14 +137,17 @@ test('logged-out auth is archived instead of being reused forever', () => {
 })
 
 test('pairing server exposes health and does not leak QR or codes through health', async () => {
-  const server = createPairingServer({ port: 0, getRuntime: () => ({ connection: 'connecting', ready: true, connected: false, registered: false }), onMode: async () => {}, requestPairingCode: async () => 'ABCD-1234' })
+  const server = createPairingServer({ port: 0, getRuntime: () => ({ connection: 'connecting', ready: true, connected: false, registered: false, processStartedAt: new Date(Date.now() - 5000).toISOString() }), onMode: async () => {}, requestPairingCode: async () => 'ABCD-1234' })
   const address = await server.listen()
   const get = pathname => new Promise((resolve, reject) => http.get({ port: address.port, path: pathname }, response => { let body = ''; response.on('data', chunk => { body += chunk }); response.on('end', () => resolve({ status: response.statusCode, body })) }).on('error', reject))
   try {
     const health = await get('/health')
     assert.equal(health.status, 200)
-    assert.equal(JSON.parse(health.body).ok, true)
-    assert.equal(JSON.parse(health.body).qr, undefined)
+    const healthBody = JSON.parse(health.body)
+    assert.equal(healthBody.ok, true)
+    assert.equal(healthBody.sessionHealthy, false)
+    assert.equal(healthBody.uptimeSeconds >= 5, true)
+    assert.equal(healthBody.qr, undefined)
     const page = await get('/pairing')
     assert.equal(page.status, 200)
     assert.match(page.body, /Orbit Growth Control Center/)

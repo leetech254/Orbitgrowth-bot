@@ -19,7 +19,21 @@ const pairingSettingsPath = path.join(authDir, '.pairing-settings.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' })
 const seenMessages = new Map()
-const runtime = { connection: 'starting', ready: false, connected: false, registered: false, error: '', authDir }
+const SOCKET_WATCHDOG_INTERVAL_MS = 30_000
+const runtime = {
+  connection: 'starting',
+  ready: false,
+  connected: false,
+  registered: false,
+  error: '',
+  authDir,
+  processStartedAt: new Date().toISOString(),
+  connectedAt: null,
+  lastDisconnectedAt: null,
+  lastDisconnectStatus: 0,
+  lastDisconnectError: '',
+  reconnectAttempts: 0
+}
 let reconnectTimer = null
 let reconnectAttempts = 0
 let activeSocket = null
@@ -83,6 +97,10 @@ function shouldStartFreshPairing(error, status) {
   const message = String(error?.message || '').toLowerCase()
   if (/stream errored|\back\b/.test(message)) return false
   return true
+}
+function socketTransportIsOpen(sock) {
+  const readyState = sock?.ws?.readyState
+  return readyState === undefined || readyState === 1
 }
 async function waitForPairingSocket(timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs
@@ -298,6 +316,14 @@ async function start() {
   }
   activeSocket = sock
   starting = false
+  const watchdog = setInterval(() => {
+    if (activeSocket !== sock || !runtime.connected) return
+    if (socketTransportIsOpen(sock)) return
+    logger.warn({ readyState: sock.ws?.readyState }, 'WhatsApp transport is no longer open; reconnecting with the saved session')
+    try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
+  }, SOCKET_WATCHDOG_INTERVAL_MS)
+  watchdog.unref?.()
+  sock._orbitGrowthWatchdog = watchdog
   let connectedNoticeSent = false
   let reconnectingNoticeSent = false
   let pairingReadyLogged = false
@@ -321,6 +347,8 @@ async function start() {
     if (connection === 'open') {
       reconnectAttempts = 0
       runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
+      runtime.connectedAt = new Date().toISOString()
+      runtime.reconnectAttempts = 0
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
       if (!connectedNoticeSent) {
@@ -330,6 +358,7 @@ async function start() {
       attachAdvertScheduler(sock)
     }
     if (connection === 'close') {
+      clearInterval(sock._orbitGrowthWatchdog)
       const wasConnected = runtime.connected === true
       runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
       if (activeSocket !== sock) return
@@ -337,6 +366,9 @@ async function start() {
       const status = disconnectStatus(lastDisconnect?.error)
       const message = disconnectMessage(lastDisconnect?.error, status)
       runtime.error = `${message}${status ? ` (status ${status})` : ''}`
+      runtime.lastDisconnectedAt = new Date().toISOString()
+      runtime.lastDisconnectStatus = status
+      runtime.lastDisconnectError = message
       if (wasConnected && !reconnectingNoticeSent) {
         reconnectingNoticeSent = true
         await sendConnectionNotice(sock, '🔄 *Orbit Growth is reconnecting*\n\nWhatsApp temporarily disconnected. Your saved session and settings are preserved while the bot retries automatically.')
@@ -345,6 +377,7 @@ async function start() {
       if (!requiresFreshPairing) {
         clearTimeout(reconnectTimer)
         reconnectAttempts += 1
+        runtime.reconnectAttempts = reconnectAttempts
         const retryInMs = Math.min(120_000, 15_000 * (2 ** Math.min(reconnectAttempts - 1, 3)))
         if (reconnectAttempts === 1 || reconnectAttempts % 5 === 0) logger.warn({ status: status || 'unknown', error: runtime.error, retryInMs, attempt: reconnectAttempts }, 'WhatsApp connection closed; reconnect scheduled')
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), retryInMs)
@@ -356,6 +389,7 @@ async function start() {
         rotateAuthDirectory()
         logger.warn({ status, error: runtime.error }, 'WhatsApp session logged out; credentials archived and fresh pairing scheduled')
         clearTimeout(reconnectTimer)
+        runtime.reconnectAttempts = 0
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Fresh pairing restart failed') }), 1000)
         reconnectTimer.unref?.()
       }
@@ -403,7 +437,7 @@ async function start() {
   return sock
 }
 
-async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
+async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; clearInterval(socket?._orbitGrowthWatchdog); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
 
 if (require.main === module) {
   process.once('SIGTERM', () => shutdown().finally(() => process.exit(0)))
@@ -411,4 +445,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, resolveAuthDir: () => authDir }
