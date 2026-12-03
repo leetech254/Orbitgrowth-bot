@@ -76,6 +76,11 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Good morning, where is my order?'), { topic: 'order_status', orderId: null })
+  assert.deepEqual(orbit.parseCustomerQuestion('Hi, I need help with my order'), { topic: 'support' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Can I cancel my order?'), { topic: 'cancellation', orderId: null })
+  assert.deepEqual(orbit.parseCustomerQuestion('My cancellation failed'), { topic: 'support_followup', question: 'My cancellation failed' })
+  assert.deepEqual(orbit.parseCustomerQuestion('My refund failed'), { topic: 'support_followup', question: 'My refund failed' })
   for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'sawubona', 'sanibonani', 'how far', 'big up', 'sharp sharp', 'eish']) {
     assert.deepEqual(orbit.parseCustomerQuestion(greeting), { topic: 'welcome' })
   }
