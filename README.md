@@ -16,7 +16,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - The WhatsApp control menu is available with `menu`, `help`, or `start` (and their configured-prefix forms). It organizes customer support, order lookup, adverts, channel automation, pairing, health, settings, and deployment status.
 - Customer order and support instructions are always shown prefixless (`order`, `orders`, and natural-language questions). The configured command prefix is reserved for owner-only controls and is shown only in the owner DM menu/help.
 - Owner advertising controls use the configured prefix, for example `.advert ...`; advertising remains owner-only. Customer order and support conversations remain prefixless.
-- Owner-only `settings` shows persistent runtime configuration; `settings menu premium`, `settings menu minimal`, and `settings menu terminal` change the saved menu style in `.bot-settings.json`. Owner-only `update` reports the running Git revision and the safe Bot-Hosting deployment action; it never overwrites a live WhatsApp session.
+- Owner-only `settings` shows persistent runtime configuration; `settings menu premium`, `settings menu minimal`, and `settings menu terminal` change the saved menu style in `.bot-settings.json`. Owner-only `update` automatically downloads the latest GitHub `main` archive, preserves `.env`, auth/session, data, and settings, installs dependencies, confirms completion, and restarts through the hosting supervisor.
 - The owner receives a clear restart status message after a successful WhatsApp open event showing `ONLINE`, `CONNECTED`, `READY AND RESPONDING`, the configured owner number, and the active command prefix. A reconnecting message is sent only after an already-connected session drops. Saved credentials, pairing preferences, adverts, channel state, and bot settings are preserved across ordinary restarts and session rotation.
 
 ## Configuration
@@ -55,7 +55,7 @@ Useful WhatsApp commands include:
 - `menu` — show the organized feature menu.
 - `settings` — show persistent bot settings (owner only).
 - `settings menu minimal` — save a compact menu style (owner only).
-- `update` — show the current revision and safe deployment instructions (owner only).
+- `update` — download and install the latest GitHub `main` code, then restart automatically (owner only).
 
 Advert configuration is saved atomically in `advertisements.json`, including selected group JIDs, ON/OFF state, interval, next delivery time, sent count, channel selections, and per-group channel-delivery keys. A restart does not reset selected groups. Channel forwarding is controlled separately with `.advert channel on`, `.advert channel add <channel JID>`, `.advert channel remove <channel JID|all>`, `.advert channel all`, and `.advert channel status`; every new selected-channel post is forwarded once to each advert group that is currently ON. Pausing a group pauses both scheduled adverts and channel forwarding for that group. If WhatsApp logs the account out, the bot archives only the invalid auth credentials and preserves the advert configuration and media for the next pairing.
 
