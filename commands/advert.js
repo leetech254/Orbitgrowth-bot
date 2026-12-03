@@ -312,6 +312,18 @@ function enabledGroups(state) {
   )))
 }
 
+function configuredAdvertTargets(state) {
+  return Object.entries(state.groups || {})
+    .filter(([groupId]) => groupId.endsWith('@g.us'))
+    .map(([jid, config], index) => ({
+      index: index + 1,
+      jid,
+      number: jid.replace(/@g\.us$/i, ''),
+      subject: config?.groupName || config?.subject || 'Configured group',
+      metadata: null
+    }))
+}
+
 async function sendEnabledAdverts(sock) {
   const groups = enabledGroups(loadState())
   const results = []
@@ -717,10 +729,14 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
     const bulkSpec = bulkTarget.toLowerCase() === 'all' || bulkTarget.includes(',')
     if (bulkSpec && bulkCommands.includes(bulkAction)) {
       try {
-        const targets = await resolveAdvertTargets(sock, bulkTarget)
+        const localAllAction = bulkTarget.toLowerCase() === 'all'
+          && ['on', 'start', 'resume', 'off', 'stop', 'pause', 'status', 'now', 'send', 'clear', 'delete', 'remove'].includes(bulkAction)
+        const targets = localAllAction ? configuredAdvertTargets(state) : await resolveAdvertTargets(sock, bulkTarget)
         if (!targets.length) return reply(sock, chatId, message, '📢 No participating groups were found.')
         const targetIds = targets.map((target) => target.jid)
-        const targetLabel = bulkTarget.toLowerCase() === 'all' ? `all ${targets.length} participating groups` : `${targets.length} selected groups`
+        const targetLabel = bulkTarget.toLowerCase() === 'all'
+          ? `all ${targets.length} ${localAllAction ? 'configured groups' : 'participating groups'}`
+          : `${targets.length} selected groups`
         if (['set', 'configure', 'add', 'edit'].includes(bulkAction)) {
           const payload = action === 'all' ? rest : textAfterFirstToken(rest)
           const separator = payload.indexOf('|')

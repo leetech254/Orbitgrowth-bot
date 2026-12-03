@@ -9,8 +9,10 @@ function socket() {
   const sent = []
   return {
     sent,
+    groupFetches: 0,
     user: { id: '254700000000@s.whatsapp.net' },
     async groupFetchAllParticipating() {
+      this.groupFetches += 1
       return {
         '111@g.us': { subject: 'Sales', participants: [] },
         '222@g.us': { subject: 'Support', participants: [] },
@@ -35,6 +37,7 @@ test('owner DM can configure all or selected groups with one advert', async () =
 
     await advert.advertCommand(sock, chatId, message, '.advert set all 1h | One shared advert', context)
     let state = advert.loadState()
+    const fetchesAfterConfiguration = sock.groupFetches
     assert.deepEqual(Object.keys(state.groups).sort(), ['111@g.us', '222@g.us', '333@g.us'])
     assert.equal(state.groups['111@g.us'].message, 'One shared advert')
     assert.equal(state.groups['222@g.us'].enabled, false)
@@ -44,11 +47,16 @@ test('owner DM can configure all or selected groups with one advert', async () =
     state = advert.loadState()
     assert.equal(state.groups['111@g.us'].enabled, true)
     assert.equal(state.groups['333@g.us'].enabled, true)
+    assert.equal(sock.groupFetches, fetchesAfterConfiguration)
 
     await advert.advertCommand(sock, chatId, message, '.advert all off', context)
     state = advert.loadState()
     assert.equal(state.groups['111@g.us'].enabled, false)
     assert.equal(state.groups['333@g.us'].enabled, false)
+
+    await advert.advertCommand(sock, chatId, message, '.advert status all', context)
+    assert.match(sock.sent.at(-1).payload.text, /BULK ADVERT STATUS/)
+    assert.equal(sock.groupFetches, fetchesAfterConfiguration)
 
     await advert.advertCommand(sock, chatId, message, '.advert set 1,3 2h | Selected advert', context)
     state = advert.loadState()
