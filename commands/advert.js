@@ -334,18 +334,18 @@ async function groupNameMap(sock) {
   }
 }
 
-async function ownerDmStatus(state, sock) {
+function ownerDmStatus(state) {
   const groups = Object.entries(state.groups).filter(([groupId, config]) => groupId.endsWith('@g.us') && (config?.message || config?.media))
   if (!groups.length) return '📢 No advert groups are configured yet. Use `.advert set 6h | Your advert text` inside a group.'
-  const names = await groupNameMap(sock)
   const tick = String.fromCharCode(96)
   const lines = groups.map(([groupId, config], index) => {
     const stateLabel = config.enabled ? 'ON' : 'OFF'
     const delivery = config.lastDelivery || 'not sent'
     const next = config.enabled && config.nextAt ? new Date(config.nextAt).toLocaleString() : 'paused'
-    return `${index + 1}. *${names.get(groupId) || 'Unnamed group'}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
+    const name = config.groupName || config.subject || 'Configured group'
+    return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
   })
-  return `📢 *ADVERT GROUPS*\n\n${lines.join('\n\n')}`
+  return `📢 *ADVERT STATUS*\n\n${lines.join('\n\n')}`
 }
 
 function ownerAdvertSettings(state) {
@@ -386,31 +386,31 @@ function advertContentType(config = {}) {
   return 'Text'
 }
 
-async function ownerDmScheduleStatus(state, sock) {
+function ownerDmScheduleStatus(state) {
   const active = Object.entries(state.groups || {}).filter(([groupId, config]) => (
     groupId.endsWith('@g.us') && config?.enabled === true && (config.message || config.media) && config.intervalMs
   ))
   if (!active.length) return '📢 No active scheduled adverts. Configure one with `.advert set all 6h | Your advert text`, then use `.advert on all`.'
-  const names = await groupNameMap(sock)
   const tick = String.fromCharCode(96)
   const lines = active.map(([groupId, config], index) => {
     const nextAt = Number(config.nextAt || 0)
     const next = nextAt > 0 ? new Date(nextAt).toLocaleString() : 'waiting for scheduler'
-    return `${index + 1}. *${names.get(groupId) || 'Unnamed group'}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Interval: *${formatInterval(config.intervalMs)}*\n   Next broadcast: *${next}*\n   Last delivery: *${config.lastDelivery || 'not sent'}*\n   Sent: *${Number(config.sentCount || 0)}*`
+    const name = config.groupName || config.subject || 'Configured group'
+    return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Interval: *${formatInterval(config.intervalMs)}*\n   Next broadcast: *${next}*\n   Last delivery: *${config.lastDelivery || 'not sent'}*\n   Sent: *${Number(config.sentCount || 0)}*`
   })
   return `📅 *ACTIVE ADVERT SCHEDULE*\n\n${lines.join('\n\n')}`
 }
 
-async function ownerDmEditList(state, sock) {
+function ownerDmEditList(state) {
   const configured = Object.entries(state.groups || {}).filter(([groupId, config]) => (
     groupId.endsWith('@g.us') && (config?.message || config?.media)
   ))
   if (!configured.length) return '📢 No adverts are configured. Use `.advert set all 6h | Your advert text` to create one.'
-  const names = await groupNameMap(sock)
   const tick = String.fromCharCode(96)
   const lines = configured.map(([groupId, config], index) => {
     const content = String(config.message || (config.media ? '(image advert)' : '')).replace(/\r?\n/g, ' ').slice(0, 160)
-    return `${index + 1}. *${names.get(groupId) || 'Unnamed group'}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}* | Status: *${config.enabled ? 'ON' : 'OFF'}*\n   Content: ${content}`
+    const name = config.groupName || config.subject || 'Configured group'
+    return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}* | Status: *${config.enabled ? 'ON' : 'OFF'}*\n   Content: ${content}`
   })
   return `✏️ *EDIT ADVERTS*\n\n${lines.join('\n\n')}\n\nUpdate with: .advert edit <number|all|1,3> 6h | New text\nReply to an image to replace the image content.`
 }
@@ -671,14 +671,14 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
       }
     }
     if (action === 'schedule' || action === 'next') {
-      return replyInteractive(sock, chatId, message, await ownerDmScheduleStatus(state, sock), [
+      return replyInteractive(sock, chatId, message, ownerDmScheduleStatus(state), [
         { id: '.advert now', label: 'Send enabled now' },
         { id: '.advert status', label: 'All advert status' },
         { id: '.advert off all', label: 'Pause all' }
       ])
     }
     if (action === 'edit' && args.length === 0) {
-      return replyInteractive(sock, chatId, message, await ownerDmEditList(state, sock), [
+      return replyInteractive(sock, chatId, message, ownerDmEditList(state), [
         { id: '.advert edit all 6h | New text', label: 'Edit all adverts' },
         { id: '.advert status', label: 'View status' },
         { id: '.advert groups', label: 'List groups' }
@@ -795,7 +795,11 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
         // For set, the target is the first token and the remaining text keeps
         // multiline content intact, including the interval separator.
         try {
-          const target = await resolveGroupTarget(sock, chatId, targetToken)
+          const directJid = normalizeGroupJid(targetToken)
+          const localTargetActions = ['status', 'on', 'start', 'resume', 'off', 'stop', 'pause', 'clear', 'delete', 'remove']
+          const target = directJid && state.groups[directJid] && localTargetActions.includes(dmAction)
+            ? { jid: directJid, number: directJid.replace(/@g\.us$/i, ''), subject: state.groups[directJid].groupName || state.groups[directJid].subject || 'Configured group', source: 'saved' }
+            : await resolveGroupTarget(sock, chatId, targetToken)
           if (target.error) return reply(sock, chatId, message, target.error)
           const groupId = target.jid
           const current = state.groups[groupId]
@@ -904,7 +908,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     }
     if (action === 'status') {
       const groups = Object.keys(state.groups || {}).filter((jid) => jid.endsWith('@g.us'))
-      return replyInteractive(sock, chatId, message, await ownerDmStatus(state, sock), groupActionButtons(groups.map((jid, index) => ({ jid, index: index + 1 }))))
+      return replyInteractive(sock, chatId, message, ownerDmStatus(state), groupActionButtons(groups.map((jid, index) => ({ jid, index: index + 1 }))))
     }
     if (action === 'now' || action === 'send') {
       await reply(sock, chatId, message, '⏱️ Advert broadcast started for the enabled groups. I’ll confirm the delivery summary shortly.')

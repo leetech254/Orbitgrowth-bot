@@ -9,8 +9,10 @@ function socket() {
   const sent = []
   return {
     sent,
+    groupFetches: 0,
     user: { id: '254700000000@s.whatsapp.net' },
     async groupFetchAllParticipating() {
+      this.groupFetches += 1
       return {
         '111@g.us': { subject: 'Sales Group', participants: [] },
         '222@g.us': { subject: 'Support Group', participants: [] }
@@ -69,12 +71,13 @@ test('owner DM schedule lists active adverts and next broadcast times', async ()
     await advert.advertCommand(sock, chatId, message, '.advert schedule', { isOwnerOrSudoCheck: true, isGroup: false })
     const output = sock.sent.at(-1).payload.text
     assert.match(output, /ACTIVE ADVERT SCHEDULE/)
-    assert.match(output, /Sales/)
+    assert.match(output, /Configured group/)
     assert.match(output, /111@g\.us/)
     assert.match(output, /Type: \*Text\*/)
     assert.match(output, /Next broadcast:/)
     assert.doesNotMatch(output, /222@g\.us/)
     assert.ok(Array.isArray(sock.sent.at(-1).payload.buttons))
+    assert.equal(sock.groupFetches, 0)
   } finally {
     if (original === null) fs.rmSync(advert.SETTINGS_PATH, { force: true })
     else fs.writeFileSync(advert.SETTINGS_PATH, original)
@@ -143,11 +146,12 @@ test('owner DM edit lists configured adverts with names, IDs, type, state, and p
     await advert.advertCommand(sock, chatId, message, '.advert edit', { isOwnerOrSudoCheck: true, isGroup: false })
     const output = sock.sent.at(-1).payload.text
     assert.match(output, /EDIT ADVERTS/)
-    assert.match(output, /Sales Group/)
+    assert.match(output, /Configured group/)
     assert.match(output, /111@g\.us/)
     assert.match(output, /Type: \*Text\* \| Status: \*ON\*/)
     assert.match(output, /Buy now/)
     assert.ok(Array.isArray(sock.sent.at(-1).payload.buttons))
+    assert.equal(sock.groupFetches, 0)
   } finally {
     restore(advert.SETTINGS_PATH, original)
   }
