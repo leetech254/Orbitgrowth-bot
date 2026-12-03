@@ -273,6 +273,10 @@ function parseCustomerQuestion(value) {
   if (/^(?:hi+|hello+|hallo|hey+|hiya|heyyo|yo+|yoh|oyaa|oya|sup|wassup|what(?:'s| is) up|howdy|good morning|good afternoon|good evening|good day|morning|afternoon|evening|habari|mambo|mambo vipi|sasa|sasa hivi|niaje|uko aje|vipi|jambo|salama|sawubona|sanibonani|how far|big up|sharp sharp|eish|help|faq|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/^(?:what can you do|what do you do|how can you help)\??$/i.test(text) || /\b(?:what can you do|what do you do|how can you help|show|list|all|available)\b.*\b(?:features?|options?|services?|capabilities?|help|customer|support)\b|\b(?:features?|capabilities?|customer options?|available services?)\b/i.test(text)) return { topic: 'features' }
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
+  if (/\b(?:how do i|how can i|where can i|i want to|can i)\b.*\b(?:order|buy|purchase|start|get started)\b|\b(?:place|make|create|start)\b.*\b(?:order|purchase)\b/i.test(text)) return { topic: 'ordering' }
+  if (/\b(?:service|services|social media|social growth|boost(?:ing)?|followers?|likes?|views?|engagement|instagram|facebook|tiktok|youtube|twitter|x account)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure)\b/i.test(text)) return { topic: 'services' }
+  if (/\b(?:sign ?up|register|registration|log ?in|login|account|dashboard|profile|username|forgot password|reset password)\b/i.test(text) && !/\b(?:problem|issue|not working|cannot|can't|unable|failed|failure)\b/i.test(text)) return { topic: 'account' }
+  if (/\b(?:wallet balance|wallet credit|credit balance|wallet\s+(?:top ?up|deposit)|top ?up\s+(?:my\s+)?wallet)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure|reversed|refund)\b/i.test(text)) return { topic: 'wallet' }
   if (/^(?:thanks?|thank\s+(?:you|u)|thx|thnx|ty|tysm|many thanks|big thanks|thanks a million|much appreciated|much obliged|appreciated|(?:i\s+)?appreciate(?: it| your help)|i(?:['’]m| am) grateful|grateful|i owe you one|you(?:['’]ve| have) been helpful|you(?:['’]re| are) (?:a lifesaver|the best)|that(?:'s| is) helpful|that helps|cheers|asante(?: sana)?|ahsante(?: sana)?|shukran|nashukuru|(?:ok(?:ay)?|alright|perfect|great|awesome|excellent)\s*,?\s*thanks?)(?:\s*(?:,|!|-)?\s*(?:so much|a lot|a bunch|heaps|very much|for your help|for the help|for checking|for explaining|for sorting that out|again|kindly))?[!.]*$/i.test(text)) return { topic: 'thanks' }
   if (/^(?:ok(?:ay)?|alright|all right|aright|got it|understood|noted|sure|yes|yep|yeah|fine|sounds good|that's fine|no problem|no worries)[!.]*$/i.test(text)) return { topic: 'acknowledgement' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
@@ -355,6 +359,26 @@ function faqResponse(topic, detail = '') {
       return {
         text: 'Your order ID is shown in the order confirmation and in *My Orders* in your Orbit Growth account. Reply with the exact ID to check it, or reply `all` to list orders using your checkout email.',
         pendingType: 'orderId'
+      }
+    case 'services':
+      return {
+        text: 'Orbit Growth provides social-media growth services such as followers, likes, views, and engagement where currently available. Open the live service catalogue to compare platforms, rates, delivery estimates, limits, and requirements before ordering: https://orbitgrowth.co.ke/\n\nNever share a social-media password or one-time code. Send an order ID here if you need help with an existing order.',
+        pendingType: null
+      }
+    case 'ordering':
+      return {
+        text: 'To place an order, sign in to your Orbit Growth account, choose a currently available service, enter the public target link and quantity, review the delivery estimate and total, then confirm payment. Keep the order ID from the confirmation so I can check it here later: https://orbitgrowth.co.ke/\n\nDo not send passwords, recovery codes, or card details in WhatsApp.',
+        pendingType: null
+      }
+    case 'account':
+      return {
+        text: 'You can register, sign in, and manage orders or wallet activity from the Orbit Growth website: https://orbitgrowth.co.ke/\n\nFor a login or account problem, tell Orbit Growth Support what step failed without sending your password or one-time code. For an order-specific check, send the order ID.',
+        pendingType: null
+      }
+    case 'wallet':
+      return {
+        text: 'Wallet and payment options are shown in your Orbit Growth account. After a confirmed M-Pesa or card payment, wallet credit may take a short time to appear; check your wallet history and keep the payment reference. Never send card details, passwords, or one-time codes here. For an order check, send the order ID.',
+        pendingType: null
       }
     case 'payment':
       return {

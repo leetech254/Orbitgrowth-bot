@@ -91,6 +91,10 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Can you help me?'), { topic: 'support' })
   assert.deepEqual(orbit.parseCustomerQuestion('What features can I use?'), { topic: 'features' })
   assert.deepEqual(orbit.parseCustomerQuestion('Show all customer options'), { topic: 'features' })
+  assert.deepEqual(orbit.parseCustomerQuestion('How do I place an order?'), { topic: 'ordering' })
+  assert.deepEqual(orbit.parseCustomerQuestion('What social media services do you offer?'), { topic: 'services' })
+  assert.deepEqual(orbit.parseCustomerQuestion('How do I sign up?'), { topic: 'account' })
+  assert.deepEqual(orbit.parseCustomerQuestion('How do I top up my wallet?'), { topic: 'wallet' })
   assert.deepEqual(orbit.parseCustomerQuestion('Why was my payment charged but my order is still not working?'), { topic: 'support_followup', question: 'Why was my payment charged but my order is still not working' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
   assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)
@@ -190,6 +194,24 @@ test('customer feature discovery lists every customer-safe capability without ow
   assert.match(reply, /Support follow-up/i)
   assert.doesNotMatch(reply, /advert/i)
   assert.doesNotMatch(reply, /\.orbit/i)
+})
+
+test('common service, ordering, account, and wallet questions receive dedicated guidance', async () => {
+  const cases = [
+    ['What social media services do you offer?', /service catalogue/i],
+    ['How do I place an order?', /place an order/i],
+    ['How do I sign up?', /register, sign in/i],
+    ['How do I top up my wallet?', /wallet and payment options/i]
+  ]
+  for (const [index, [question, expected]] of cases.entries()) {
+    const jid = `2547000000${String(index + 10).padStart(2, '0')}@s.whatsapp.net`
+    const sock = fakeSocket()
+    const message = { key: { remoteJid: jid }, message: { conversation: question } }
+    await orbit.orbitGrowthCommand(sock, jid, message, question, { isGroup: false, prefix: '.' })
+    const reply = sock.sent.at(-1).payload.text
+    assert.match(reply, expected)
+    assert.doesNotMatch(reply, /support ticket/i)
+  }
 })
 
 test('unknown customer messages receive natural prefixless guidance', async () => {
