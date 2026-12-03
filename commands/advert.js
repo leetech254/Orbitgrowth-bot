@@ -346,15 +346,25 @@ async function groupNameMap(sock) {
   }
 }
 
-function ownerDmStatus(state) {
+async function ownerDmStatus(sock, state) {
   const groups = Object.entries(state.groups).filter(([groupId, config]) => groupId.endsWith('@g.us') && (config?.message || config?.media))
   if (!groups.length) return '📢 No advert groups are configured yet. Use `.advert set 6h | Your advert text` inside a group.'
+  const names = groups.some(([, config]) => !config.groupName && !config.subject) ? await groupNameMap(sock) : new Map()
+  let changed = false
+  for (const [groupId, config] of groups) {
+    const liveName = names.get(groupId)
+    if (liveName && !config.groupName && !config.subject) {
+      config.groupName = liveName
+      changed = true
+    }
+  }
+  if (changed) saveState(state)
   const tick = String.fromCharCode(96)
   const lines = groups.map(([groupId, config], index) => {
     const stateLabel = config.enabled ? 'ON' : 'OFF'
     const delivery = config.lastDelivery || 'not sent'
     const next = config.enabled && config.nextAt ? new Date(config.nextAt).toLocaleString() : 'paused'
-    const name = config.groupName || config.subject || 'Configured group'
+    const name = config.groupName || config.subject || names.get(groupId) || 'Configured group'
     return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
   })
   return `📢 *ADVERT STATUS*\n\n${lines.join('\n\n')}`
@@ -932,7 +942,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     }
     if (action === 'status') {
       const groups = Object.keys(state.groups || {}).filter((jid) => jid.endsWith('@g.us'))
-      return replyInteractive(sock, chatId, message, ownerDmStatus(state), groupActionButtons(groups.map((jid, index) => ({ jid, index: index + 1 }))))
+      return replyInteractive(sock, chatId, message, await ownerDmStatus(sock, state), groupActionButtons(groups.map((jid, index) => ({ jid, index: index + 1 }))))
     }
     if (action === 'now' || action === 'send') {
       await reply(sock, chatId, message, '⏱️ Advert broadcast started for the enabled groups. I’ll confirm the delivery summary shortly.')

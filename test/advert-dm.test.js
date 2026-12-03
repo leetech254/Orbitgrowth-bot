@@ -56,6 +56,29 @@ test('owner DM can list groups and configure one by list number', async () => {
   }
 })
 
+test('owner DM advert status resolves and saves missing group names', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    advert.saveState({ version: 1, groups: {
+      '111@g.us': { enabled: true, intervalMs: 3600000, message: 'Sales advert' },
+      '222@g.us': { enabled: false, intervalMs: 7200000, message: 'Support advert' }
+    } })
+    const sock = socket()
+    const chatId = '254700000000@s.whatsapp.net'
+    const message = { key: { remoteJid: chatId }, message: { conversation: '.advert status' } }
+    await advert.advertCommand(sock, chatId, message, '.advert status', { isOwnerOrSudoCheck: true, isGroup: false })
+    const output = sock.sent.at(-1).payload.text
+    assert.match(output, /\*Sales Group\*/)
+    assert.match(output, /\*Support Group\*/)
+    assert.equal(sock.groupFetches, 1)
+    assert.equal(advert.loadState().groups['111@g.us'].groupName, 'Sales Group')
+    assert.equal(advert.loadState().groups['222@g.us'].groupName, 'Support Group')
+  } finally {
+    restore(advert.SETTINGS_PATH, original)
+  }
+})
+
 test('owner DM schedule lists active adverts and next broadcast times', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {
