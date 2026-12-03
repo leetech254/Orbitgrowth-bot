@@ -1,0 +1,45 @@
+# Orbit Growth WhatsApp Bot
+
+Standalone WhatsApp customer-support bot for Orbit Growth. This repository is intentionally separate from `LEE-TECHBOT-MD`; the Lee Tech bot does not contain Orbit Growth customer auto-replies or order lookup behavior.
+
+## Features
+
+- Prefixless customer conversations in private WhatsApp chat: greetings, FAQs, delivery, payment, refunds, cancellation, pricing, security, and support guidance.
+- Order lookup by order ID and all-order lookup by checkout email through the Orbit Growth API.
+- Owner-only support-ticket replies.
+- Owner-only scheduled advertising to all or selected participating groups, including image adverts and captions.
+- Shared outbound pacing, rate caps, retry backoff, and duplicate suppression for adverts and channel forwarding.
+- Automatically follows and reacts to the Orbit Growth WhatsApp channel and includes the channel link in customer support replies.
+- Persistent Baileys auth session under `AUTH_DIR` (default `./session`). Use a persistent host volume or durable storage on ephemeral hosts.
+
+## Configuration
+
+```env
+ORBIT_GROWTH_API_URL=https://orbitgrowth.leetec.online
+ORBIT_GROWTH_API_KEY=your_api_key
+OWNER_NUMBER=2547XXXXXXXX
+AUTH_DIR=./session
+PORT=8000
+```
+
+`OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`; scan the QR shown by Baileys on the first run.
+
+The customer chat does not require a prefix. Examples:
+
+- `Hi`
+- `Where is my order?`
+- `OG-12345`
+- `order OG-12345`
+- `all orders`
+- `How do M-Pesa payments work?`
+
+Use `.advert help` for advertising controls. Configure adverts from the owner account; adverts are OFF until explicitly configured and enabled. The minimum advert interval is 10 minutes.
+
+Outbound safety can be tuned with `OUTBOUND_MIN_DELAY_MS`, `OUTBOUND_MAX_PER_WINDOW`, `OUTBOUND_RATE_WINDOW_MS`, `OUTBOUND_MAX_RETRIES`, and `OUTBOUND_RETRY_BACKOFF_MS`. These controls reduce spam and rate-limit risk but cannot guarantee immunity from WhatsApp enforcement.
+
+## Tests
+
+```bash
+npm test
+npm run check
+```
