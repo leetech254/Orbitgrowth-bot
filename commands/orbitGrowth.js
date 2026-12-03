@@ -9,8 +9,13 @@ const REQUEST_TIMEOUT_MS = 15000
 const MAX_REPLY_LENGTH = 2000
 const PENDING_LOOKUP_TTL_MS = 10 * 60 * 1000
 const REPLY_DEDUP_TTL_MS = 5 * 60 * 1000
+const CUSTOMER_DUPLICATE_TTL_MS = 30 * 1000
+const TYPING_MIN_MS = 350
+const TYPING_MAX_MS = 1400
 const pendingCustomerLookups = new Map()
 const recentCustomerReplies = new Map()
+const recentCustomerSends = new WeakMap()
+const recentCustomerEscalations = new Map()
 
 function configuredPrefix(context = {}) {
   const value = Object.prototype.hasOwnProperty.call(context, 'prefix')
@@ -342,6 +347,37 @@ async function send(sock, chatId, message, text) {
   return sock.sendMessage(chatId, { text }, { quoted: message }).catch(() => null)
 }
 
+function wait(milliseconds) {
+  return new Promise(resolve => setTimeout(resolve, milliseconds))
+}
+
+function customerTextKey(chatId, text) {
+  return `${String(chatId)}:${String(text || '').replace(/\s+/g, ' ').trim().toLowerCase()}`
+}
+
+async function sendCustomerMessage(sock, chatId, message, text) {
+  const key = customerTextKey(chatId, text)
+  const now = Date.now()
+  const history = recentCustomerSends.get(sock) || new Map()
+  recentCustomerSends.set(sock, history)
+  const previous = history.get(key)
+  for (const [sendKey, timestamp] of history) {
+    if (now - timestamp > CUSTOMER_DUPLICATE_TTL_MS) history.delete(sendKey)
+  }
+  if (previous && now - previous < CUSTOMER_DUPLICATE_TTL_MS) return null
+  history.set(key, now)
+
+  if (typeof sock?.sendPresenceUpdate === 'function') {
+    try {
+      await sock.sendPresenceUpdate('composing', chatId)
+      const typingMs = Math.min(TYPING_MAX_MS, Math.max(TYPING_MIN_MS, Math.round(String(text || '').length * 5)))
+      await wait(typingMs)
+    } catch (_) {}
+    try { await sock.sendPresenceUpdate('paused', chatId) } catch (_) {}
+  }
+  return send(sock, chatId, message, text)
+}
+
 function customerSupportMessage(text) {
   const lines = ['🙏 Thanks for contacting *Orbit Growth Support*.', '', text]
   const channelUrl = String(CHANNEL_LINKS.find((channel) => /^ORBIT GROWTH\b/i.test(channel.name))?.url || '').trim()
@@ -357,7 +393,7 @@ function customerSupportMessage(text) {
 }
 
 async function sendCustomer(sock, chatId, message, text) {
-  return send(sock, chatId, message, customerSupportMessage(text))
+  return sendCustomerMessage(sock, chatId, message, customerSupportMessage(text))
 }
 
 function supportReference(chatId) {
@@ -369,7 +405,15 @@ async function escalateCustomer(sock, chatId, message, question, context = {}) {
   const reference = supportReference(chatId)
   const excerpt = shorten(question, 900)
   const ownerChatId = String(context.ownerChatId || '').trim()
-  if (ownerChatId && ownerChatId !== String(chatId)) {
+  const escalationKey = customerTextKey(chatId, excerpt)
+  const now = Date.now()
+  const previousEscalation = recentCustomerEscalations.get(escalationKey)
+  for (const [key, timestamp] of recentCustomerEscalations) {
+    if (now - timestamp > REPLY_DEDUP_TTL_MS) recentCustomerEscalations.delete(key)
+  }
+  const isDuplicateEscalation = previousEscalation && now - previousEscalation < REPLY_DEDUP_TTL_MS
+  if (!isDuplicateEscalation) recentCustomerEscalations.set(escalationKey, now)
+  if (!isDuplicateEscalation && ownerChatId && ownerChatId !== String(chatId)) {
     await send(sock, ownerChatId, null, [
       '🆘 *Orbit Growth Support follow-up*',
       `Reference: *${reference}*`,

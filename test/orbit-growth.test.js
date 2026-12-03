@@ -183,6 +183,26 @@ test('repeated natural replies become concise instead of repeating the same resp
   assert.match(sock.sent[1].payload.text, /still help/i)
 })
 
+test('customer replies show bounded typing presence first and suppress identical spam', async () => {
+  const jid = '254700000095@s.whatsapp.net'
+  const sent = []
+  const presence = []
+  const sock = {
+    sent,
+    async sendPresenceUpdate(state, chatId) { presence.push({ state, chatId }) },
+    async sendMessage(chatId, payload, options) {
+      sent.push({ chatId, payload, options })
+      return { key: { id: String(sent.length) } }
+    }
+  }
+  const message = { key: { remoteJid: jid }, message: { conversation: 'order' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, 'order', { isGroup: false, prefix: '.' })
+  await orbit.orbitGrowthCommand(sock, jid, message, 'order', { isGroup: false, prefix: '.' })
+  assert.deepEqual(presence.map(item => item.state), ['composing', 'paused'])
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].payload.text, /order ID/i)
+})
+
 test('order formatting includes Nairobi order and completion times with a readable status', () => {
   const text = orbit.formatOrder({ order: {
     orderId: 'OG-77',
