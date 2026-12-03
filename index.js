@@ -1,16 +1,12 @@
 'use strict'
 
 require('dotenv').config()
-const fs = require('fs')
-const path = require('path')
+const fs = require('node:fs')
+const path = require('node:path')
 const pino = require('pino')
-const {
-  default: makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  makeCacheableSignalKeyStore
-} = require('@whiskeysockets/baileys')
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys')
 const { resolveAuthDir } = require('./lib/storagePaths')
+const { createPairingServer } = require('./lib/pairingServer')
 const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler } = require('./commands/advert')
 const { orbitGrowthCommand } = require('./commands/orbitGrowth')
 const { CHANNEL_LINKS, createChannelAutomation } = require('./lib/channelAutomation')
@@ -19,23 +15,20 @@ const authDir = resolveAuthDir(process.env)
 const channelStatePath = path.join(authDir, '.channel-automation.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const seenMessages = new Map()
+const runtime = { connection: 'starting', ready: false, connected: false, registered: false, error: '', authDir }
 let reconnectTimer = null
+let activeSocket = null
+let starting = false
+let pairingServer = null
 
-function readChannelState() {
-  try { return JSON.parse(fs.readFileSync(channelStatePath, 'utf8')) } catch (_) { return { accounts: {} } }
-}
-
+function readChannelState() { try { return JSON.parse(fs.readFileSync(channelStatePath, 'utf8')) } catch (_) { return { accounts: {} } } }
 function saveChannelState(state) {
-  fs.mkdirSync(path.dirname(channelStatePath), { recursive: true })
+  fs.mkdirSync(path.dirname(channelStatePath), { recursive: true, mode: 0o700 })
   const temporary = `${channelStatePath}.${process.pid}.tmp`
   fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 })
   fs.renameSync(temporary, channelStatePath)
 }
-
-function normalizeNumber(value) {
-  return String(value || '').replace(/\D/g, '')
-}
-
+function normalizeNumber(value) { return String(value || '').replace(/\D/g, '') }
 function isOwner(sock, message) {
   if (message?.key?.fromMe) return true
   const configured = normalizeNumber(process.env.OWNER_NUMBER)
@@ -43,12 +36,10 @@ function isOwner(sock, message) {
   const sender = normalizeNumber(message?.key?.participant || message?.key?.remoteJid)
   return sender && (sender === configured || sender.endsWith(configured) || configured.endsWith(sender))
 }
-
 function textOf(message) {
   const content = message?.message || {}
   return String(content.conversation || content.extendedTextMessage?.text || content.imageMessage?.caption || content.videoMessage?.caption || '')
 }
-
 function remember(messageId) {
   if (!messageId) return false
   const now = Date.now()
@@ -57,87 +48,95 @@ function remember(messageId) {
   seenMessages.set(messageId, now)
   return false
 }
+function setupPairingServer() {
+  if (pairingServer || !process.env.PORT) return Promise.resolve()
+  const port = Number(process.env.PORT)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.')
+  pairingServer = createPairingServer({
+    port,
+    getRuntime: () => ({ ...runtime }),
+    onMode: async mode => { pairingServer.setMode(mode); if (!activeSocket && !starting) await start() },
+    requestPairingCode: async phone => {
+      if (!activeSocket || !runtime.ready) throw new Error('WhatsApp connection is not ready.')
+      return activeSocket.requestPairingCode(phone)
+    }
+  })
+  const mode = ['qr', 'code'].includes(String(process.env.PAIRING_MODE).toLowerCase()) ? String(process.env.PAIRING_MODE).toLowerCase() : 'qr'
+  pairingServer.setMode(mode)
+  return pairingServer.listen().then(address => logger.info({ address, pairing: `http://0.0.0.0:${port}/pairing` }, 'Orbit Growth health and pairing server listening'))
+}
 
 async function start() {
-  fs.mkdirSync(authDir, { recursive: true })
+  if (activeSocket || starting) return activeSocket
+  starting = true
+  await setupPairingServer()
+  fs.mkdirSync(authDir, { recursive: true, mode: 0o700 })
   const { state, saveCreds } = await useMultiFileAuthState(authDir)
-  const sock = makeWASocket({
-    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
-    logger,
-    printQRInTerminal: true,
-    markOnlineOnConnect: false,
-    syncFullHistory: false
-  })
-  sock.ev.on('creds.update', saveCreds)
+  runtime.registered = Boolean(state.creds.registered)
+  runtime.connected = false
+  runtime.ready = true
+  runtime.connection = 'connecting'
+  runtime.error = ''
+  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }, logger, printQRInTerminal: !process.env.PORT, markOnlineOnConnect: false, syncFullHistory: false })
+  activeSocket = sock
+  starting = false
+  sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
+  const channelAutomation = createChannelAutomation({ channels: CHANNEL_LINKS, state: readChannelState(), persist: saveChannelState, logger })
 
-  const channelState = readChannelState()
-  const channelAutomation = createChannelAutomation({
-    channels: CHANNEL_LINKS,
-    state: channelState,
-    persist: saveChannelState,
-    logger
-  })
-
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect } = update
+  sock.ev.on('connection.update', async update => {
+    const { connection, lastDisconnect, qr } = update
+    if (qr && pairingServer) pairingServer.setQr(qr)
+    if (connection) runtime.connection = connection
     if (connection === 'open') {
+      runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
       const account = sock.user?.id || sock.user?.jid
-      logger.info({ account, channels: CHANNEL_LINKS.map((channel) => channel.url) }, 'Orbit Growth bot connected')
-      if (account) await channelAutomation.followChannels(sock, account).catch((error) => logger.warn({ err: error }, 'Channel follow setup failed'))
+      logger.info({ account, authDir }, 'Orbit Growth bot connected')
+      if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
     }
     if (connection === 'close') {
-      detachAdvertScheduler(sock)
+      runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
+      if (activeSocket !== sock) return
+      activeSocket = null
       const status = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode
       if (status !== DisconnectReason.loggedOut) {
         clearTimeout(reconnectTimer)
-        reconnectTimer = setTimeout(() => start().catch((error) => logger.error({ err: error }, 'Reconnect failed')), 3000)
-      } else logger.error('WhatsApp session logged out; pair again to continue.')
+        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), 3000)
+        reconnectTimer.unref?.()
+      } else {
+        runtime.registered = false; runtime.error = 'WhatsApp session logged out. Use the pairing page to link again.'
+        logger.error('WhatsApp session logged out; pair again to continue.')
+      }
     }
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!['notify', 'append'].includes(type)) return
-    const message = messages?.[0]
-    if (!message?.message || remember(message.key?.id)) return
-    const chatId = message.key?.remoteJid
-    if (!chatId) return
-    const account = sock.user?.id || sock.user?.jid || ''
-
-    if (chatId.endsWith('@newsletter')) {
-      await channelAutomation.handleMessage(sock, message, account, type).catch(() => {})
-      await handleChannelUpdate(sock, message).catch((error) => logger.warn({ err: error }, 'Channel forwarding failed'))
-      return
-    }
-    if (chatId === 'status@broadcast') return
-
-    const isGroup = chatId.endsWith('@g.us')
-    const owner = isOwner(sock, message)
-    const rawText = textOf(message).trim()
-    if (!rawText) return
-
-    if (rawText.toLowerCase().startsWith('.advert')) {
-      if (!owner) return sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {})
-      await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix: '.' }).catch((error) => logger.warn({ err: error }, 'Advert command failed'))
-      return
-    }
-
-    if (!isGroup) {
-      await orbitGrowthCommand(sock, chatId, message, rawText, {
-        isOwnerOrSudoCheck: owner,
-        isGroup: false,
-        prefix: '.',
-        channelLinks: CHANNEL_LINKS
-      }).catch((error) => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
+    for (const message of messages || []) {
+      if (!message?.message || remember(message.key?.id)) continue
+      const chatId = message.key?.remoteJid
+      if (!chatId) continue
+      const account = sock.user?.id || sock.user?.jid || ''
+      if (chatId.endsWith('@newsletter')) { await channelAutomation.handleMessage(sock, message, account, type).catch(() => {}); await handleChannelUpdate(sock, message).catch(error => logger.warn({ err: error }, 'Channel forwarding failed')); continue }
+      if (chatId === 'status@broadcast') continue
+      const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message); const rawText = textOf(message).trim()
+      if (!rawText) continue
+      if (rawText.toLowerCase().startsWith('.advert')) {
+        if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
+        await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix: '.' }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
+      }
+      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix: '.', channelLinks: CHANNEL_LINKS }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
     }
   })
-
   return sock
 }
 
-start().catch((error) => {
-  logger.error({ err: error }, 'Orbit Growth bot failed to start')
-  process.exitCode = 1
-})
+async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
 
-module.exports = { start, normalizeNumber, isOwner }
+if (require.main === module) {
+  process.once('SIGTERM', () => shutdown().finally(() => process.exit(0)))
+  process.once('SIGINT', () => shutdown().finally(() => process.exit(0)))
+  start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
+}
+
+module.exports = { start, shutdown, normalizeNumber, isOwner, runtime, resolveAuthDir: () => authDir }

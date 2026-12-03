@@ -11,6 +11,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Shared outbound pacing, rate caps, retry backoff, and duplicate suppression for adverts and channel forwarding.
 - Automatically follows and reacts to the Orbit Growth WhatsApp channel and includes the channel link in customer support replies.
 - Persistent Baileys auth session under `AUTH_DIR` (default `./session`). Use a persistent host volume or durable storage on ephemeral hosts.
+- Hosted `/health` and `/pairing` endpoints. The server binds the provider-assigned `PORT` before WhatsApp authentication starts, so slow pairing or session recovery does not cause a deployment health timeout.
 
 ## Configuration
 
@@ -20,9 +21,12 @@ ORBIT_GROWTH_API_KEY=your_api_key
 OWNER_NUMBER=2547XXXXXXXX
 AUTH_DIR=./session
 PORT=8000
+PAIRING_MODE=qr
 ```
 
-`OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`; scan the QR shown by Baileys on the first run.
+`OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`. On a hosted deployment, open `/pairing` on the public app URL and choose QR or phone-code pairing; use `/health` for provider checks. Set `PAIRING_MODE=code` to open the page in phone-code mode. The bot never deletes a valid saved session during an ordinary restart.
+
+For Heroku or another ephemeral host, configure a persistent volume or durable auth store if the platform supports one. If a panel injects an unwritable `/app/auth`, Orbit Growth automatically falls back to a project-local `auth` directory so the process can still boot and expose pairing; that fallback is not durable across replacement containers, so use a volume for production persistence.
 
 The customer chat does not require a prefix. Examples:
 
