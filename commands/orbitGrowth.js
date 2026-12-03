@@ -615,6 +615,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     const replyText = separator < 0 ? '' : rest.slice(separator + 1).replace(/^\s/, '').trim()
     if (!ticketId || !replyText) return send(sock, chatId, message, `Usage: ${command} reply <ticket ID> | <message>\nExample: ${command} reply T-204 | We are checking this for you.`)
     if (replyText.length > MAX_REPLY_LENGTH) return send(sock, chatId, message, `❌ Support replies must not exceed ${MAX_REPLY_LENGTH} characters.`)
+    await send(sock, chatId, message, `⏳ Sending your support reply for ticket *${ticketId}* now...`)
     try {
       const { response, data } = await postJson(SUPPORT_REPLY_PATH, { ticketId, message: replyText })
       if (!response.ok) return send(sock, chatId, message, serviceError(response.status))

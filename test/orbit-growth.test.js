@@ -451,8 +451,10 @@ test('support reply is owner/sudo only and posts ticketId plus the full message'
       await orbit.orbitGrowthCommand(sock, message.key.remoteJid, message, '.orbit reply T-204 | We are checking this for you.', { isGroup: false, isOwnerOrSudoCheck: true, prefix: '.' })
       assert.equal(request.url, 'https://orbitgrowth.leetec.online/api/integrations/whatsapp/v1/support/reply')
       assert.deepEqual(JSON.parse(request.options.body), { ticketId: 'T-204', message: 'We are checking this for you.' })
-      assert.match(sock.sent[0].payload.text, /Reply sent/)
+      assert.match(sock.sent[0].payload.text, /Sending your support reply/i)
       assert.match(sock.sent[0].payload.text, /T-204/)
+      assert.match(sock.sent.at(-1).payload.text, /Reply sent/)
+      assert.match(sock.sent.at(-1).payload.text, /T-204/)
 
       const deniedSocket = fakeSocket()
       await orbit.orbitGrowthCommand(deniedSocket, message.key.remoteJid, message, '.orbit reply T-204 | Unauthorized', { isGroup: false, isOwnerOrSudoCheck: false, prefix: '.' })
