@@ -131,6 +131,8 @@ test('advert set is off by default and owner can turn one group on', async () =>
 
     await advert.advertCommand(sock, '123@g.us', message(), '.advert status', context)
     assert.match(sock.sent.at(-1).payload.text, /ADVERT STATUS/)
+    assert.match(sock.sent.at(-1).payload.text, /Group: \*This group\*/)
+    assert.match(sock.sent.at(-1).payload.text, /Group ID: `123@g\.us`/)
 
     await advert.advertCommand(sock, '123@g.us', message(), '.advert now', context)
     assert.equal(sock.sent.filter((entry) => entry.chatId === '123@g.us' && /Powered by LEE TECH/.test(entry.payload.text)).length, 1)
@@ -178,9 +180,9 @@ test('owner DM can inspect and immediately broadcast to enabled groups', async (
   try {
     fs.rmSync(advert.SETTINGS_PATH, { force: true })
     advert.saveState({ version: 1, groups: {
-      '111@g.us': { enabled: true, intervalMs: 3600000, message: 'First group', nextAt: Date.now() },
-      '222@g.us': { enabled: true, intervalMs: 3600000, message: 'Second group', nextAt: Date.now() },
-      '333@g.us': { enabled: false, intervalMs: 3600000, message: 'Paused group', nextAt: Date.now() }
+      '111@g.us': { enabled: true, intervalMs: 3600000, message: 'First group', groupName: 'Sales', nextAt: Date.now() },
+      '222@g.us': { enabled: true, intervalMs: 3600000, message: 'Second group', groupName: 'Support', nextAt: Date.now() },
+      '333@g.us': { enabled: false, intervalMs: 3600000, message: 'Paused group', groupName: 'News', nextAt: Date.now() }
     } })
     const sock = mockSocket()
     const dm = { key: { remoteJid: '254700000000@s.whatsapp.net' }, message: { conversation: '.advert' } }
@@ -189,6 +191,8 @@ test('owner DM can inspect and immediately broadcast to enabled groups', async (
     await advert.advertCommand(sock, '254700000000@s.whatsapp.net', dm, '.advert status', context)
     assert.match(sock.sent.at(-1).payload.text, /111@g\.us/)
     assert.match(sock.sent.at(-1).payload.text, /333@g\.us/)
+    assert.match(sock.sent.at(-1).payload.text, /\*Sales\*/)
+    assert.match(sock.sent.at(-1).payload.text, /\*News\*/)
 
     await advert.advertCommand(sock, '254700000000@s.whatsapp.net', dm, '.advert now', context)
     assert.match(sock.sent[1].payload.text, /broadcast started/i)

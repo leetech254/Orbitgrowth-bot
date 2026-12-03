@@ -398,6 +398,10 @@ function advertContentType(config = {}) {
   return 'Text'
 }
 
+function advertGroupName(config, fallback = 'This group') {
+  return config?.groupName || config?.subject || fallback
+}
+
 function ownerDmScheduleStatus(state) {
   const active = Object.entries(state.groups || {}).filter(([groupId, config]) => (
     groupId.endsWith('@g.us') && config?.enabled === true && (config.message || config.media) && config.intervalMs
@@ -953,31 +957,33 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     const delivery = current.lastDelivery === 'retrying'
       ? `Retrying: *${current.lastError || 'temporary send failure'}*`
       : `Last delivery: *${current.lastDelivery || 'not sent'}*`
-    return reply(sock, chatId, message, `📢 *ADVERT STATUS*\n\nStatus: *${current.enabled ? 'ON' : 'OFF'}*\nInterval: *${formatInterval(current.intervalMs)}*\nNext advert: *${next}*\nSent: *${Number(current.sentCount || 0)}*\n${delivery}\n\nMessage:\n${current.message}`)
+    return reply(sock, chatId, message, `📢 *ADVERT STATUS*\n\nGroup: *${advertGroupName(current)}*\nGroup ID: \`${chatId}\`\nStatus: *${current.enabled ? 'ON' : 'OFF'}*\nInterval: *${formatInterval(current.intervalMs)}*\nNext advert: *${next}*\nSent: *${Number(current.sentCount || 0)}*\n${delivery}\n\nMessage:\n${current.message}`)
   }
   if (action === 'off' || action === 'stop' || action === 'pause') {
     if (!current) return reply(sock, chatId, message, '📢 No advert is configured for this group.')
     current.enabled = false
     saveState(state)
-    return reply(sock, chatId, message, '✅ Automated advertising is paused for this group.')
+    return reply(sock, chatId, message, `✅ Automated advertising is paused for *${advertGroupName(current)}*.`)
   }
   if (action === 'on' || action === 'start' || action === 'resume') {
     if (!current) return reply(sock, chatId, message, '📢 Configure an advert first: `.advert set 6h | Your advert text`')
     current.enabled = true
     current.nextAt = Math.max(Date.now() + current.intervalMs, Number(current.nextAt || 0))
     saveState(state)
-    return reply(sock, chatId, message, `✅ Automated advertising is ON. Next advert: *${new Date(current.nextAt).toLocaleString()}*.`)
+    return reply(sock, chatId, message, `✅ Automated advertising is ON for *${advertGroupName(current)}*. Next advert: *${new Date(current.nextAt).toLocaleString()}*.`)
   }
   if (action === 'clear' || action === 'delete' || action === 'remove') {
     if (!current) return reply(sock, chatId, message, '📢 No advert is configured for this group.')
+    const groupName = advertGroupName(current)
     delete state.groups[chatId]
     saveState(state)
-    return reply(sock, chatId, message, '✅ Advert configuration removed from this group.')
+    return reply(sock, chatId, message, `✅ Advert configuration removed from *${groupName}*.`)
   }
   if (action === 'now' || action === 'send') {
     if (!current) return reply(sock, chatId, message, '📢 Configure an advert first: `.advert set 6h | Your advert text`')
+    const groupName = advertGroupName(current)
     const sent = await sendAdvert(sock, chatId, current, true)
-    return reply(sock, chatId, message, sent ? '✅ Advert sent once. The normal schedule remains active.' : '❌ The advert could not be sent. Check that the bot is connected and still in the group.')
+    return reply(sock, chatId, message, sent ? `✅ Advert sent once to *${groupName}*. The normal schedule remains active.` : `❌ The advert could not be sent to *${groupName}*. Check that the bot is connected and still in the group.`)
   }
   if (action === 'set' || action === 'configure') {
     const payload = rest
@@ -1000,13 +1006,14 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
       intervalMs,
       message: advertText || '',
       media,
+      groupName: current?.groupName || current?.subject || null,
       nextAt: Date.now() + intervalMs,
       lastSentAt: current?.lastSentAt || null,
       sentCount: Number(current?.sentCount || 0),
       updatedAt: Date.now()
     }
     saveState(state)
-    return reply(sock, chatId, message, `✅ Advert saved for this group and is currently *OFF*.\nInterval: *${formatInterval(intervalMs)}*\nUse ".advert on" to start sending, or ".advert status" to review it.`)
+    return reply(sock, chatId, message, `✅ Advert saved for *${advertGroupName(state.groups[chatId])}* and is currently *OFF*.\nInterval: *${formatInterval(intervalMs)}*\nUse ".advert on" to start sending, or ".advert status" to review it.`)
   }
   return reply(sock, chatId, message, advertHelp(context))
 }
