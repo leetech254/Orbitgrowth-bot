@@ -78,7 +78,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
   assert.deepEqual(orbit.parseCustomerQuestion('Thanks for your help!'), { topic: 'thanks' })
   assert.deepEqual(orbit.parseCustomerQuestion('Thank you so much'), { topic: 'thanks' })
-  for (const gratitude of ['thx', 'thnx', 'tysm', 'thank u', 'much obliged', 'I appreciate your help', 'I’m grateful', 'you’re the best', 'cheers']) {
+  for (const gratitude of ['thx', 'thnx', 'tysm', 'thank u', 'much obliged', 'I appreciate your help', 'I’m grateful', 'you’re the best', 'cheers', 'big thanks', 'thanks a million', 'I owe you one', 'you’ve been helpful', 'asante sana', 'ahsante', 'shukran', 'nashukuru', 'okay, thanks', 'perfect, thanks']) {
     assert.deepEqual(orbit.parseCustomerQuestion(gratitude), { topic: 'thanks' })
   }
   assert.deepEqual(orbit.parseCustomerQuestion('Thanks, but my order failed'), { topic: 'order_status', orderId: null })
