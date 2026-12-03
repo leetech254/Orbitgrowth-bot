@@ -103,6 +103,9 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('What social media services do you offer?'), { topic: 'services' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do I sign up?'), { topic: 'account' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do I top up my wallet?'), { topic: 'wallet' })
+  assert.deepEqual(orbit.parseCustomerQuestion('What is Lee Tech?'), { topic: 'about' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Orbit Growth'), { topic: 'about' })
+  assert.deepEqual(orbit.parseCustomerQuestion('SMM services'), { topic: 'services' })
   assert.deepEqual(orbit.parseCustomerQuestion('My wallet top up failed'), { topic: 'support_followup', question: 'My wallet top up failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('Why was my payment charged but my order is still not working?'), { topic: 'support_followup', question: 'Why was my payment charged but my order is still not working' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
@@ -220,6 +223,16 @@ test('common service, ordering, account, and wallet questions receive dedicated 
     const reply = sock.sent.at(-1).payload.text
     assert.match(reply, expected)
     assert.doesNotMatch(reply, /support ticket/i)
+  }
+})
+
+test('Lee Tech, Orbit Growth, and SMM aliases receive brand-aware guidance', async () => {
+  for (const [question, expected] of [['What is Lee Tech?', /Lee Tech.*Orbit Growth.*SMM/i], ['Orbit Growth', /Lee Tech.*Orbit Growth.*SMM/i], ['SMM services', /service catalogue/i]]) {
+    const jid = `2547000001${question.length}@s.whatsapp.net`
+    const sock = fakeSocket()
+    const message = { key: { remoteJid: jid }, message: { conversation: question } }
+    await orbit.orbitGrowthCommand(sock, jid, message, question, { isGroup: false, prefix: '.' })
+    assert.match(sock.sent.at(-1).payload.text, expected)
   }
 })
 

@@ -278,7 +278,7 @@ function parseCustomerQuestion(value) {
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text) && !/\b(?:failed|failure|problem|issue|not working|unable|cannot|can't)\b/i.test(text)) return { topic: 'cancellation', orderId }
   if (/\b(?:how do i|how can i|where can i|i want to|can i)\b.*\b(?:order|buy|purchase|start|get started)\b|\b(?:place|make|create|start)\b.*\b(?:order|purchase)\b/i.test(text) && !/\b(?:cancel|cancellation|change|edit)\b/i.test(text)) return { topic: 'ordering' }
-  if (/\b(?:service|services|social media|social growth|boost(?:ing)?|followers?|likes?|views?|engagement|instagram|facebook|tiktok|youtube|twitter|x account)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure)\b/i.test(text)) return { topic: 'services' }
+  if (/\b(?:service|services|social media|social media marketing|social growth|smm|boost(?:ing)?|followers?|likes?|views?|engagement|instagram|facebook|tiktok|youtube|twitter|x account)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure)\b/i.test(text)) return { topic: 'services' }
   if (/\b(?:sign ?up|register|registration|log ?in|login|account|dashboard|profile|username|forgot password|reset password)\b/i.test(text) && !/\b(?:problem|issue|not working|cannot|can't|unable|failed|failure)\b/i.test(text)) return { topic: 'account' }
   if (/\b(?:wallet balance|wallet credit|credit balance|wallet\s+(?:top ?up|deposit)|top ?up\s+(?:my\s+)?wallet)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure|reversed|refund)\b/i.test(text)) return { topic: 'wallet' }
   if (/^(?:thanks?|thank\s+(?:you|u)|thx|thnx|ty|tysm|many thanks|big thanks|thanks a million|much appreciated|much obliged|appreciated|(?:i\s+)?appreciate(?: it| your help)|i(?:['’]m| am) grateful|grateful|i owe you one|you(?:['’]ve| have) been helpful|you(?:['’]re| are) (?:a lifesaver|the best)|that(?:'s| is) helpful|that helps|cheers|asante(?: sana)?|ahsante(?: sana)?|shukran|nashukuru|(?:ok(?:ay)?|alright|perfect|great|awesome|excellent)\s*,?\s*thanks?)(?:\s*(?:,|!|-)?\s*(?:so much|a lot|a bunch|heaps|very much|for your help|for the help|for checking|for explaining|for sorting that out|again|kindly))?[!.]*$/i.test(text)) return { topic: 'thanks' }
@@ -294,7 +294,7 @@ function parseCustomerQuestion(value) {
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text)) return { topic: 'cancellation', orderId }
   if (/\b(?:price|prices|cost|rate|rates|charge|charges|how much)\b/i.test(text)) return { topic: 'pricing' }
   if (/\b(?:support|human|agent|contact|talk to someone|help|assist|assistance)\b/i.test(text)) return { topic: 'support' }
-  if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services)\b/i.test(text)) return { topic: 'about' }
+  if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services|lee(?:[\s-]+tech)?|orbit(?:[\s-]+growth)?|smm)\b/i.test(text)) return { topic: 'about' }
   const compact = text.replace(/[^a-z]/gi, '')
   const vowels = (compact.match(/[aeiou]/gi) || []).length
   if (/^[!?.,~_\-…]+$/.test(text) || /^[a-z]{1,3}$/i.test(text)) return { topic: 'unclear' }
@@ -420,7 +420,7 @@ function faqResponse(topic, detail = '') {
       }
     case 'about':
       return {
-        text: 'Orbit Growth lets customers compare currently available social-growth services and manage orders and wallet activity from one account. Services, rates, delivery timing, and results can vary; review the current listing before ordering: https://orbitgrowth.co.ke/',
+        text: 'Lee Tech / Orbit Growth provides SMM and social-growth services through the Orbit Growth platform. You can compare currently available services and manage orders and wallet activity from one account. Services, rates, delivery timing, and results can vary; review the current listing before ordering: https://orbitgrowth.co.ke/',
         pendingType: null
       }
     case 'unclear':
