@@ -102,6 +102,15 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
+function createSocketWatchdog({ sock, isActive, isConnected, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+  const timer = setInterval(() => {
+    if (!isActive() || !isConnected()) return
+    if (socketTransportIsOpen(sock)) return
+    onTransportClosed(sock.ws?.readyState)
+  }, intervalMs)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
 async function waitForPairingSocket(timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs
   let lastError = null
@@ -316,14 +325,15 @@ async function start() {
   }
   activeSocket = sock
   starting = false
-  const watchdog = setInterval(() => {
-    if (activeSocket !== sock || !runtime.connected) return
-    if (socketTransportIsOpen(sock)) return
-    logger.warn({ readyState: sock.ws?.readyState }, 'WhatsApp transport is no longer open; reconnecting with the saved session')
-    try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
-  }, SOCKET_WATCHDOG_INTERVAL_MS)
-  watchdog.unref?.()
-  sock._orbitGrowthWatchdog = watchdog
+  sock._orbitGrowthWatchdog = createSocketWatchdog({
+    sock,
+    isActive: () => activeSocket === sock,
+    isConnected: () => runtime.connected,
+    onTransportClosed: readyState => {
+      logger.warn({ readyState }, 'WhatsApp transport is no longer open; reconnecting with the saved session')
+      try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
+    }
+  })
   let connectedNoticeSent = false
   let reconnectingNoticeSent = false
   let pairingReadyLogged = false
@@ -358,7 +368,7 @@ async function start() {
       attachAdvertScheduler(sock)
     }
     if (connection === 'close') {
-      clearInterval(sock._orbitGrowthWatchdog)
+      sock._orbitGrowthWatchdog?.()
       const wasConnected = runtime.connected === true
       runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
       if (activeSocket !== sock) return
@@ -437,7 +447,7 @@ async function start() {
   return sock
 }
 
-async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; clearInterval(socket?._orbitGrowthWatchdog); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
+async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; socket?._orbitGrowthWatchdog?.(); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
 
 if (require.main === module) {
   process.once('SIGTERM', () => shutdown().finally(() => process.exit(0)))
@@ -445,4 +455,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, resolveAuthDir: () => authDir }
