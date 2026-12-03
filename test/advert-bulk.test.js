@@ -40,8 +40,10 @@ test('owner DM can configure all or selected groups with one advert', async () =
     const fetchesAfterConfiguration = sock.groupFetches
     assert.deepEqual(Object.keys(state.groups).sort(), ['111@g.us', '222@g.us', '333@g.us'])
     assert.equal(state.groups['111@g.us'].message, 'One shared advert')
+    assert.equal(state.groups['111@g.us'].groupName, 'Sales')
     assert.equal(state.groups['222@g.us'].enabled, false)
     assert.match(sock.sent.at(-1).payload.text, /all 3 participating groups/)
+    assert.match(sock.sent[0].payload.text, /Preparing advert configuration/)
 
     await advert.advertCommand(sock, chatId, message, '.advert on all', context)
     state = advert.loadState()

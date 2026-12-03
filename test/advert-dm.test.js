@@ -178,6 +178,26 @@ test('owner DM single edit updates text and interval while preserving enabled st
   }
 })
 
+test('owner DM can edit a saved full group ID without fetching group metadata', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    advert.saveState({ version: 1, groups: {
+      '111@g.us': { enabled: false, intervalMs: 3600000, message: 'Old text', groupName: 'Saved Sales', nextAt: Date.now() }
+    } })
+    const sock = socket()
+    const chatId = '254700000000@s.whatsapp.net'
+    const message = { key: { remoteJid: chatId }, message: { conversation: '.advert edit 111@g.us 2h | New text' } }
+    await advert.advertCommand(sock, chatId, message, '.advert edit 111@g.us 2h | New text', { isOwnerOrSudoCheck: true, isGroup: false })
+    const config = advert.loadState().groups['111@g.us']
+    assert.equal(config.message, 'New text')
+    assert.equal(config.groupName, 'Saved Sales')
+    assert.equal(sock.groupFetches, 0)
+  } finally {
+    restore(advert.SETTINGS_PATH, original)
+  }
+})
+
 test('owner DM on and off without a target controls every configured advert group', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

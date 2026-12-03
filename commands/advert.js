@@ -729,6 +729,9 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
     const bulkSpec = bulkTarget.toLowerCase() === 'all' || bulkTarget.includes(',')
     if (bulkSpec && bulkCommands.includes(bulkAction)) {
       try {
+        if (['set', 'configure', 'add', 'edit'].includes(bulkAction)) {
+          await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
+        }
         const localAllAction = bulkTarget.toLowerCase() === 'all'
           && ['on', 'start', 'resume', 'off', 'stop', 'pause', 'status', 'now', 'send', 'clear', 'delete', 'remove'].includes(bulkAction)
         const targets = localAllAction ? configuredAdvertTargets(state) : await resolveAdvertTargets(sock, bulkTarget)
@@ -753,8 +756,9 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const oldMedia = []
           for (const groupId of targetIds) {
             const current = state.groups[groupId]
+            const target = targets.find((item) => item.jid === groupId)
             if (current?.media) oldMedia.push(current.media)
-            state.groups[groupId] = { enabled: bulkAction === 'edit' ? current?.enabled === true : false, intervalMs, message: advertText || '', media: hasMedia ? media : (current?.media || null), nextAt: Date.now() + intervalMs, sentCount: Number(current?.sentCount || 0), updatedAt: Date.now() }
+            state.groups[groupId] = { enabled: bulkAction === 'edit' ? current?.enabled === true : false, intervalMs, message: advertText || '', media: hasMedia ? media : (current?.media || null), groupName: target.subject || current?.groupName || null, nextAt: Date.now() + intervalMs, sentCount: Number(current?.sentCount || 0), updatedAt: Date.now() }
           }
           const saved = saveState(state)
           if (saved) removeUnusedAdvertMedia(state, oldMedia)
@@ -812,7 +816,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
         // multiline content intact, including the interval separator.
         try {
           const directJid = normalizeGroupJid(targetToken)
-          const localTargetActions = ['status', 'on', 'start', 'resume', 'off', 'stop', 'pause', 'clear', 'delete', 'remove']
+          const localTargetActions = ['set', 'configure', 'add', 'edit', 'status', 'on', 'start', 'resume', 'off', 'stop', 'pause', 'clear', 'delete', 'remove']
           const target = directJid && state.groups[directJid] && localTargetActions.includes(dmAction)
             ? { jid: directJid, number: directJid.replace(/@g\.us$/i, ''), subject: state.groups[directJid].groupName || state.groups[directJid].subject || 'Configured group', source: 'saved' }
             : await resolveGroupTarget(sock, chatId, targetToken)
@@ -832,7 +836,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
               try { media = await saveAdvertMedia(message, groupId) } catch (error) { return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
             }
             if (!advertText && !media) return reply(sock, chatId, message, '❌ Add advert text or reply to an image.')
-            state.groups[groupId] = { enabled: dmAction === 'edit' ? current?.enabled === true : false, intervalMs, message: advertText || '', media, nextAt: Date.now() + intervalMs, sentCount: Number(current?.sentCount || 0), updatedAt: Date.now() }
+            state.groups[groupId] = { enabled: dmAction === 'edit' ? current?.enabled === true : false, intervalMs, message: advertText || '', media, groupName: target.subject || current?.groupName || null, nextAt: Date.now() + intervalMs, sentCount: Number(current?.sentCount || 0), updatedAt: Date.now() }
             const saved = saveState(state)
             if (saved && current?.media && current.media.file !== media?.file) removeAdvertMedia(current.media)
             return reply(sock, chatId, message, `${saved ? '✅' : '⚠️'} Advert ${saved ? (dmAction === 'edit' ? 'updated' : 'saved') : 'prepared but could not be persisted'} for *${target.subject || groupId}*${dmAction === 'edit' ? `. Existing state is preserved (${current?.enabled ? 'ON' : 'OFF'}).` : ' and is currently *OFF*.'}${dmAction === 'edit' ? '' : `\nUse ".advert on ${targetToken}" to start it.`}`)
