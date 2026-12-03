@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -95,6 +95,14 @@ test('disconnect status extraction handles Baileys error shapes', () => {
   assert.equal(disconnectStatus({ statusCode: 515 }), 515)
   assert.equal(disconnectStatus({ cause: { output: { statusCode: 500 } } }), 500)
   assert.equal(disconnectStatus({ message: 'Connection Failure' }), 0)
+})
+
+test('transient stream acknowledgements preserve the linked session', () => {
+  assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Stream Errored (ack)' }, 500), false)
+  assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Stream Errored' }, 500), false)
+  assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Bad session' }, 500), true)
+  assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'logged out' }, 401), true)
+  assert.equal(shouldStartFreshPairing({ statusCode: 408, message: 'QR refs attempts ended' }, 408), false)
 })
 
 test('logged-out auth is archived instead of being reused forever', () => {

@@ -23,6 +23,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Owner advertising controls use the configured prefix, for example `.advert ...`; advertising remains owner-only. Customer order and support conversations remain prefixless.
 - Owner-only `settings` shows persistent runtime configuration; `settings menu premium`, `settings menu minimal`, and `settings menu terminal` change the saved menu style in `.bot-settings.json`. Owner-only `update` automatically downloads the latest GitHub `main` archive, preserves `.env`, auth/session, data, and settings, installs dependencies, confirms completion, and restarts through the hosting supervisor.
 - The owner receives a clear restart status message after a successful WhatsApp open event showing `ONLINE`, `CONNECTED`, `READY AND RESPONDING`, the configured owner number, and the active command prefix. A reconnecting message is sent only after an already-connected session drops. Saved credentials, pairing preferences, Orbit Growth support state, adverts, channel state, runtime data, and bot settings are preserved across ordinary restarts, session rotation, and automatic GitHub updates.
+- Transient WhatsApp stream/ack failures, including Baileys status `500` `Stream Errored (ack)`, are retried with the existing saved session. Credentials are archived and fresh pairing is required only for confirmed logout, device mismatch, or a genuine invalid-session error.
 
 ## Configuration
 
