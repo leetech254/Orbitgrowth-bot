@@ -50,6 +50,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCommand('order #24', { prefix: '!' }), { action: 'order', rest: '24' })
   assert.deepEqual(orbit.parseCommand('order number 24', { prefix: '!' }), { action: 'order', rest: '24' })
   assert.deepEqual(orbit.parseCommand('check all my orders', { prefix: '!' }), { action: 'orders', rest: '' })
+  assert.deepEqual(orbit.parseCommand('all', { prefix: '!' }), { action: 'orders', rest: '' })
+  assert.deepEqual(orbit.parseCommand('All orders', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('where is my order 24', { prefix: '!' }), { action: 'order', rest: '24' })
   assert.deepEqual(orbit.parseCommand('where is my order', { prefix: '!' }), { action: 'order', rest: '' })
   assert.deepEqual(orbit.parseCommand('orders lee@example.com', { prefix: '!' }), { action: 'orders', rest: 'lee@example.com' })
@@ -64,6 +66,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Where is my order OG-12345?'), { topic: 'order_status', orderId: 'OG-12345' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Can you help me?'), { topic: 'support' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
   assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)
 })
@@ -121,14 +125,24 @@ test('customer support help is prefixless while owner help shows owner prefixes'
 })
 
 test('unknown customer messages receive natural prefixless guidance', async () => {
-  const jid = '254700000001@s.whatsapp.net'
+  const jid = '254700000098@s.whatsapp.net'
   const sock = fakeSocket()
   const message = { key: { remoteJid: jid }, message: { conversation: 'Can you assist me please?' } }
   await orbit.orbitGrowthCommand(sock, jid, message, 'Can you assist me please?', { isGroup: false, prefix: '.' })
   const reply = sock.sent.at(-1).payload.text
-  assert.match(reply, /I can help with your order/i)
-  assert.match(reply, /where is my order/i)
+  assert.match(reply, /support team on WhatsApp/i)
   assert.doesNotMatch(reply, /\.orbit/)
+})
+
+test('repeated natural replies become concise instead of repeating the same response', async () => {
+  const jid = '254700000099@s.whatsapp.net'
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Hello' } }
+  const sock = fakeSocket()
+  await orbit.orbitGrowthCommand(sock, jid, message, 'Hello', { isGroup: false, prefix: '.' })
+  await orbit.orbitGrowthCommand(sock, jid, message, 'Hi! What can we help you with today?', { isGroup: false, prefix: '.' })
+  assert.equal(sock.sent.length, 2)
+  assert.notEqual(sock.sent[0].payload.text, sock.sent[1].payload.text)
+  assert.match(sock.sent[1].payload.text, /still help/i)
 })
 
 test('order formatting includes Nairobi order and completion times with a readable status', () => {

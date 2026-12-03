@@ -8,7 +8,9 @@ const SUPPORT_REPLY_PATH = '/api/integrations/whatsapp/v1/support/reply'
 const REQUEST_TIMEOUT_MS = 15000
 const MAX_REPLY_LENGTH = 2000
 const PENDING_LOOKUP_TTL_MS = 10 * 60 * 1000
+const REPLY_DEDUP_TTL_MS = 5 * 60 * 1000
 const pendingCustomerLookups = new Map()
+const recentCustomerReplies = new Map()
 
 function configuredPrefix(context = {}) {
   const value = Object.prototype.hasOwnProperty.call(context, 'prefix')
@@ -61,6 +63,11 @@ function parseCommand(userMessage, context = {}) {
   const raw = String(userMessage || '').trim()
   const control = parsePrefixlessControl(raw, context)
   if (control) return control
+  if (/^(?:help|start|menu)$/i.test(raw)) return { action: raw.toLowerCase(), rest: '' }
+  if (/^(?:all|all\s+orders?|orders)$/i.test(raw)) return { action: 'orders', rest: '' }
+  if (new RegExp(`^(?:${escapedPrefix}\\s*)?orbit\\s+(help|start|menu)$`, 'i').test(raw)) {
+    return { action: raw.match(/(help|start|menu)$/i)[1].toLowerCase(), rest: '' }
+  }
   const prefixless = parsePrefixlessRequest(raw)
   if (prefixless) return prefixless
   const question = parseCustomerQuestion(raw)
@@ -215,7 +222,7 @@ function parseCustomerQuestion(value) {
   const orderId = text.match(/\b(?:order\s*(?:id|number|no\.?)[\s:#-]*)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || text.match(/\b(?:where is my order|my order is|status of my order)\s+#?([a-z0-9][a-z0-9_-]{2,})$/i)?.[1]
     || null
-  if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|menu|start)$/i.test(text)) return { topic: 'welcome' }
+  if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|menu|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
   if (/\b(?:deliver(?:y|ed)|shipping|tracking|track|parcel|package|order status|order update|order completed|completion|where is my order|my order is|how long)\b/i.test(text)) return { topic: 'order_status', orderId }
@@ -223,7 +230,7 @@ function parseCustomerQuestion(value) {
   if (/\b(?:refund|refunds|return|returns)\b/i.test(text)) return { topic: 'refund' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text)) return { topic: 'cancellation', orderId }
   if (/\b(?:price|prices|cost|rate|rates|charge|charges|how much)\b/i.test(text)) return { topic: 'pricing' }
-  if (/\b(?:support|human|agent|contact|talk to someone)\b/i.test(text)) return { topic: 'support' }
+  if (/\b(?:support|human|agent|contact|talk to someone|help|assist|assistance)\b/i.test(text)) return { topic: 'support' }
   if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services)\b/i.test(text)) return { topic: 'about' }
   return null
 }
@@ -333,6 +340,17 @@ async function sendCustomer(sock, chatId, message, text) {
   return send(sock, chatId, message, customerSupportMessage(text))
 }
 
+function customerReplyText(chatId, topic, text, repeatText) {
+  const key = `${String(chatId)}:${topic}`
+  const now = Date.now()
+  const previous = recentCustomerReplies.get(key)
+  recentCustomerReplies.set(key, now)
+  for (const [replyKey, timestamp] of recentCustomerReplies) {
+    if (now - timestamp > REPLY_DEDUP_TTL_MS) recentCustomerReplies.delete(replyKey)
+  }
+  return previous && now - previous < REPLY_DEDUP_TTL_MS ? repeatText : text
+}
+
 async function orbitGrowthCommand(sock, chatId, message, userMessage, context = {}) {
   const command = commandName(context)
   const parsed = parseCommand(userMessage, context)
@@ -380,7 +398,10 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     if (!settings.isEnabled()) return sendCustomer(sock, chatId, message, '🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
     const answer = faqResponse(rest.toLowerCase())
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
-    return sendCustomer(sock, chatId, message, answer.text)
+    const repeatText = answer.pendingType === 'orderId'
+      ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
+      : 'I can still help. Reply with an order ID or ask about delivery, payment, refunds, cancellation, pricing, or security.'
+    return sendCustomer(sock, chatId, message, customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText))
   }
 
   if (action === 'order' || action === 'lookup') {
@@ -450,7 +471,8 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   }
 
   if (context.isOwnerOrSudoCheck === true) return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${command} for help.`)
-  return sendCustomer(sock, chatId, message, 'I can help with your order or common account questions. Ask “where is my order?”, send `order <order ID>`, or ask about delivery, payment, refunds, cancellation, pricing, or account security. You can also send `menu` to see the available customer options.')
+  const guidance = 'I can help with your order or common account questions. Ask “where is my order?”, send `order <order ID>`, or ask about delivery, payment, refunds, cancellation, pricing, or account security. You can also send `menu` to see the available customer options.'
+  return sendCustomer(sock, chatId, message, customerReplyText(chatId, 'fallback', guidance, 'I’m still here. Reply with an order ID, `all`, delivery, payment, refunds, cancellation, pricing, or security.'))
 }
 
 module.exports = {
