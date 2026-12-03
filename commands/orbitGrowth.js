@@ -264,10 +264,11 @@ function parseCustomerQuestion(value) {
     || text.match(/\b(?:where is my order|my order is|status of my order)\s+#?([a-z0-9][a-z0-9_-]{2,})$/i)?.[1]
     || text.match(/\border\s+#?(?!status\b|is\b|was\b|has\b|been\b|not\b|delivered\b|received\b|failed\b|cancelled?\b|completed?\b|fulfilled?\b|filled\b)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || null
-  if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|start)\b/i.test(text)) return { topic: 'welcome' }
+  if (/^(?:hi|hello|hey|yo|good morning|good afternoon|good evening|good day|habari|mambo|sasa|help|faq|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/^(?:what can you do|what do you do|how can you help)\??$/i.test(text) || /\b(?:what can you do|what do you do|how can you help|show|list|all|available)\b.*\b(?:features?|options?|services?|capabilities?|help|customer|support)\b|\b(?:features?|capabilities?|customer options?|available services?)\b/i.test(text)) return { topic: 'features' }
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
   if (/^(?:thanks?|thank\s+(?:you|u)|thx|thnx|ty|tysm|many thanks|big thanks|thanks a million|much appreciated|much obliged|appreciated|(?:i\s+)?appreciate(?: it| your help)|i(?:['’]m| am) grateful|grateful|i owe you one|you(?:['’]ve| have) been helpful|you(?:['’]re| are) (?:a lifesaver|the best)|that(?:'s| is) helpful|that helps|cheers|asante(?: sana)?|ahsante(?: sana)?|shukran|nashukuru|(?:ok(?:ay)?|alright|perfect|great|awesome|excellent)\s*,?\s*thanks?)(?:\s*(?:,|!|-)?\s*(?:so much|a lot|a bunch|heaps|very much|for your help|for the help|for checking|for explaining|for sorting that out|again|kindly))?[!.]*$/i.test(text)) return { topic: 'thanks' }
+  if (/^(?:ok(?:ay)?|alright|all right|aright|got it|understood|noted|sure|yes|yep|yeah|fine|sounds good|that's fine|no problem|no worries)[!.]*$/i.test(text)) return { topic: 'acknowledgement' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
   if (text.length > 90 || /\b(?:why|problem|issue|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text) || /\bpayment\b.*\b(?:failed|failure)\b/i.test(text)) {
@@ -324,6 +325,11 @@ function faqResponse(topic, detail = '') {
     case 'thanks':
       return {
         text: 'You’re welcome. I’m glad I could help. If you need anything else, send your question or order ID here anytime.',
+        pendingType: null
+      }
+    case 'acknowledgement':
+      return {
+        text: 'Got it. I’m here if you need anything else—send your question or order ID whenever you’re ready.',
         pendingType: null
       }
     case 'order_status':

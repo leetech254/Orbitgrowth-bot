@@ -76,6 +76,12 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
+  for (const greeting of ['yo', 'good day', 'habari', 'mambo']) {
+    assert.deepEqual(orbit.parseCustomerQuestion(greeting), { topic: 'welcome' })
+  }
+  for (const acknowledgement of ['ok', 'okay', 'got it', 'understood', 'noted', 'sure', 'yes', 'yep', 'alright', 'sounds good', 'no worries']) {
+    assert.deepEqual(orbit.parseCustomerQuestion(acknowledgement), { topic: 'acknowledgement' })
+  }
   assert.deepEqual(orbit.parseCustomerQuestion('Thanks for your help!'), { topic: 'thanks' })
   assert.deepEqual(orbit.parseCustomerQuestion('Thank you so much'), { topic: 'thanks' })
   for (const gratitude of ['thx', 'thnx', 'tysm', 'thank u', 'much obliged', 'I appreciate your help', 'I’m grateful', 'you’re the best', 'cheers', 'big thanks', 'thanks a million', 'I owe you one', 'you’ve been helpful', 'asante sana', 'ahsante', 'shukran', 'nashukuru', 'okay, thanks', 'perfect, thanks']) {
@@ -178,6 +184,19 @@ test('customer thanks receive a welcome response instead of a support ticket', a
   assert.match(sock.sent[0].payload.text, /You’re welcome/i)
   assert.doesNotMatch(sock.sent[0].payload.text, /ticket/i)
   assert.doesNotMatch(sock.sent[0].payload.text, /support follow-up/i)
+})
+
+test('customer first greetings and acknowledgements receive natural guidance', async () => {
+  const jid = '254700000098@s.whatsapp.net'
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Okay' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  assert.equal(sock.sent.length, 1)
+  assert.equal(sock.sent[0].chatId, jid)
+  assert.match(sock.sent[0].payload.text, /Got it/i)
+  assert.match(sock.sent[0].payload.text, /order ID/i)
+  assert.doesNotMatch(sock.sent[0].payload.text, /ticket|support follow-up/i)
 })
 
 test('complex and unclassified customer questions are forwarded for support follow-up', async () => {
