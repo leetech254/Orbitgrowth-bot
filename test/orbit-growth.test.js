@@ -103,6 +103,23 @@ test('owner/sudo can toggle Orbit Growth without a prefix and customer lookups p
   }
 })
 
+test('customer support help is prefixless while owner help shows owner prefixes', async () => {
+  const jid = '254700000001@s.whatsapp.net'
+  const message = { key: { remoteJid: jid }, message: { conversation: 'help' } }
+  const customerSock = fakeSocket()
+  await orbit.orbitGrowthCommand(customerSock, jid, message, '.orbit help', { isGroup: false, prefix: '.', isOwnerOrSudoCheck: false })
+  const customerHelp = customerSock.sent.at(-1).payload.text
+  assert.match(customerHelp, /• order <order ID>/)
+  assert.doesNotMatch(customerHelp, /\.orbit order/)
+  assert.doesNotMatch(customerHelp, /\.reply/)
+
+  const ownerSock = fakeSocket()
+  await orbit.orbitGrowthCommand(ownerSock, jid, message, '.orbit help', { isGroup: false, prefix: '.', isOwnerOrSudoCheck: true })
+  const ownerHelp = ownerSock.sent.at(-1).payload.text
+  assert.match(ownerHelp, /• \.orbit order <order ID>/)
+  assert.match(ownerHelp, /• \.orbit reply/)
+})
+
 test('order formatting includes Nairobi order and completion times with a readable status', () => {
   const text = orbit.formatOrder({ order: {
     orderId: 'OG-77',

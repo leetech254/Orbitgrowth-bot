@@ -16,7 +16,15 @@ test('menu output is organized and reflects connection state', () => {
   const output = menuText({ prefix: '.', connected: true, runtime: {} })
   assert.match(output, /ORBIT GROWTH BOT/)
   assert.match(output, /CONNECTED/)
-  assert.match(output, /\.order <ID>/)
+  assert.match(output, /• order <ID>/)
+  assert.doesNotMatch(output, /\.order <ID>/)
+  assert.doesNotMatch(output, /\.settings/)
+  assert.doesNotMatch(output, /\.update/)
+})
+
+test('owner menu keeps prefixes only on owner controls', () => {
+  const output = menuText({ prefix: '.', connected: true, owner: true, runtime: {} })
+  assert.match(output, /• order <ID>/)
   assert.match(output, /\.settings/)
   assert.match(output, /\.update/)
 })

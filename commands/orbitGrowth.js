@@ -360,16 +360,17 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   }
 
   if (action === 'help' || action === 'start') {
+    const owner = context.isOwnerOrSudoCheck === true
+    const ownerCommand = name => owner ? `${command} ${name}` : name
     return send(sock, chatId, message, [
       '🛍️ *ORBIT GROWTH SUPPORT*',
       '',
       '• Send `order <order ID>` or ask “where is my order?” — I will ask for the ID if needed',
       '• Send `all` or `order all` — I will ask for the checkout email to find all orders',
-      `• ${command} order <order ID> — check your order status`,
-      `• ${command} orders <checkout email> — list your orders`,
+      `• ${ownerCommand('order <order ID>')} — check your order status`,
+      `• ${ownerCommand('orders <checkout email>')} — list your orders`,
       '• Ask about payment, delivery, refunds, cancellation, prices, or account security for an automatic FAQ answer',
-      `• ${command} reply <ticket ID> | <message> — send a support reply (owner/sudo only)`,
-      '• Owner/sudo: send “orbit growth on”, “orbit growth off”, or “orbit growth status” (no prefix)',
+      ...(owner ? [`• ${ownerCommand('reply <ticket ID> | <message>')} — send a support reply (owner/sudo only)`, `• ${command} on|off|status — customer support switch`] : []),
       '',
       'Order lookup is private. Use the order ID from your confirmation message.'
     ].join('\n'))
@@ -448,7 +449,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     }
   }
 
-  return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${command} for help.`)
+  return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${context.isOwnerOrSudoCheck === true ? command : 'help'} for help.`)
 }
 
 module.exports = {
