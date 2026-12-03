@@ -65,6 +65,7 @@ test('logged-out auth is archived instead of being reused forever', () => {
   fs.writeFileSync(path.join(auth, 'advertisements.json'), '{"version":2,"groups":{"123@g.us":{"enabled":true}}}')
   fs.writeFileSync(path.join(auth, '.channel-automation.json'), '{"accounts":{}}')
   fs.writeFileSync(path.join(auth, '.pairing-settings.json'), '{"pairingMode":"code"}')
+  fs.writeFileSync(path.join(auth, '.bot-settings.json'), '{"menuStyle":"minimal"}')
   fs.writeFileSync(path.join(auth, 'advert-demo.jpg'), 'image')
   try {
     rotateAuthDirectory(auth)
@@ -72,6 +73,7 @@ test('logged-out auth is archived instead of being reused forever', () => {
     assert.equal(fs.existsSync(path.join(auth, 'advertisements.json')), true)
     assert.equal(fs.existsSync(path.join(auth, '.channel-automation.json')), true)
     assert.equal(fs.existsSync(path.join(auth, '.pairing-settings.json')), true)
+    assert.equal(fs.existsSync(path.join(auth, '.bot-settings.json')), true)
     assert.equal(fs.existsSync(path.join(auth, 'advert-demo.jpg')), true)
     assert.equal(fs.readdirSync(root).filter(name => name.startsWith('auth.logged-out-')).length, 1)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }

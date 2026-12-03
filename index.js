@@ -7,6 +7,8 @@ const pino = require('pino')
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys')
 const { resolveAuthDir } = require('./lib/storagePaths')
 const { createPairingServer } = require('./lib/pairingServer')
+const { handleBotControlCommand } = require('./lib/botControl')
+const { orbitGrowthSettings } = require('./lib/orbitGrowthSettings')
 const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler } = require('./commands/advert')
 const { orbitGrowthCommand } = require('./commands/orbitGrowth')
 const { CHANNEL_LINKS, createChannelAutomation } = require('./lib/channelAutomation')
@@ -121,6 +123,15 @@ function isOwner(sock, message) {
   const sender = normalizeNumber(message?.key?.participant || message?.key?.remoteJid)
   return sender && (sender === configured || sender.endsWith(configured) || configured.endsWith(sender))
 }
+function ownerChatId() {
+  const owner = normalizeNumber(process.env.OWNER_NUMBER)
+  return owner ? `${owner}@s.whatsapp.net` : ''
+}
+async function sendConnectionNotice(sock, text) {
+  const chatId = ownerChatId()
+  if (!chatId || !sock?.sendMessage) return
+  await sock.sendMessage(chatId, { text }).catch(() => {})
+}
 function textOf(message) {
   let content = message?.message || {}
   for (let depth = 0; depth < 5 && content; depth += 1) {
@@ -146,7 +157,7 @@ function rotateAuthDirectory(directory = authDir) {
   fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 })
   if (fs.existsSync(directory)) {
     const backup = `${directory}.logged-out-${new Date().toISOString().replace(/[:.]/g, '-')}`
-    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || name === '.pairing-settings.json' || /^advert-[\w-]+\.jpg$/i.test(name))
+    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || name === '.pairing-settings.json' || name === '.bot-settings.json' || /^advert-[\w-]+\.jpg$/i.test(name))
     try {
       fs.renameSync(directory, backup)
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -213,6 +224,8 @@ async function start() {
   })
   activeSocket = sock
   starting = false
+  let connectedNoticeSent = false
+  let reconnectingNoticeSent = false
   sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
   const channelAutomation = createChannelAutomation({ channels: CHANNEL_LINKS, state: readChannelState(), persist: saveChannelState, logger })
 
@@ -232,16 +245,25 @@ async function start() {
       runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
+      if (!connectedNoticeSent) {
+        connectedNoticeSent = true
+        await sendConnectionNotice(sock, '✅ *Orbit Growth is connected*\n\nWhatsApp is online and the bot is ready. Send *menu* to view available features.')
+      }
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
     }
     if (connection === 'close') {
+      const wasConnected = runtime.connected === true
       runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
       if (activeSocket !== sock) return
       activeSocket = null
       const status = disconnectStatus(lastDisconnect?.error)
       const message = disconnectMessage(lastDisconnect?.error, status)
       runtime.error = `${message}${status ? ` (status ${status})` : ''}`
+      if (wasConnected && !reconnectingNoticeSent) {
+        reconnectingNoticeSent = true
+        await sendConnectionNotice(sock, '🔄 *Orbit Growth is reconnecting*\n\nWhatsApp temporarily disconnected. Your saved session and settings are preserved while the bot retries automatically.')
+      }
       const requiresFreshPairing = [DisconnectReason.loggedOut, DisconnectReason.badSession, DisconnectReason.multideviceMismatch].includes(status)
       if (!requiresFreshPairing) {
         clearTimeout(reconnectTimer)
@@ -279,6 +301,16 @@ async function start() {
       const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message); const rawText = textOf(message).trim()
       if (!rawText) continue
       const prefix = configuredCommandPrefix()
+      const controlled = await handleBotControlCommand(sock, chatId, message, rawText, {
+        prefix,
+        connected: runtime.connected,
+        runtime,
+        isOwnerOrSudoCheck: owner,
+        supportEnabled: orbitGrowthSettings.isEnabled(),
+        pairingMode: pairingServer?.getMode?.(),
+        authDir
+      })
+      if (controlled) continue
       if (isAdvertCommand(rawText, prefix)) {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
         await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue

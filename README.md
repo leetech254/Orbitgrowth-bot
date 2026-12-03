@@ -13,6 +13,9 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Persistent Baileys auth session under `AUTH_DIR` (default `./session`). Use a persistent host volume or durable storage on ephemeral hosts.
 - Hosted `/health` and `/pairing` endpoints. The server binds the provider-assigned `PORT` (or `SERVER_PORT` on panel hosts) before WhatsApp authentication starts, so slow pairing or session recovery does not cause a deployment health timeout.
 - The `/pairing` page is a responsive control center with a dashboard, connected-state banner, QR and phone-code pairing, feature menu, live health state, and settings. The selected pairing method is stored in `.pairing-settings.json` inside `AUTH_DIR`.
+- The WhatsApp control menu is available with `menu`, `help`, or `start` (and their configured-prefix forms). It organizes customer support, order lookup, adverts, channel automation, pairing, health, settings, and deployment status.
+- Owner-only `settings` shows persistent runtime configuration; `settings menu premium`, `settings menu minimal`, and `settings menu terminal` change the saved menu style in `.bot-settings.json`. Owner-only `update` reports the running Git revision and the safe Bot-Hosting deployment action; it never overwrites a live WhatsApp session.
+- The owner receives a clear connected message after a successful WhatsApp open event and a reconnecting message only after an already-connected session drops. Saved credentials, pairing preferences, adverts, channel state, and bot settings are preserved across ordinary restarts and session rotation.
 
 ## Configuration
 
@@ -44,6 +47,13 @@ The customer chat does not require a prefix. Examples:
 - `How do M-Pesa payments work?`
 
 Use `.advert help` for advertising controls. Configure adverts from the owner account; adverts are OFF until explicitly configured and enabled. The minimum advert interval is 10 minutes.
+
+Useful WhatsApp commands include:
+
+- `menu` — show the organized feature menu.
+- `settings` — show persistent bot settings (owner only).
+- `settings menu minimal` — save a compact menu style (owner only).
+- `update` — show the current revision and safe deployment instructions (owner only).
 
 Advert configuration is saved atomically in `advertisements.json`, including selected group JIDs, ON/OFF state, interval, next delivery time, sent count, channel selections, and per-group channel-delivery keys. A restart does not reset selected groups. Channel forwarding is controlled separately with `.advert channel on`, `.advert channel add <channel JID>`, `.advert channel remove <channel JID|all>`, `.advert channel all`, and `.advert channel status`; every new selected-channel post is forwarded once to each advert group that is currently ON. Pausing a group pauses both scheduled adverts and channel forwarding for that group. If WhatsApp logs the account out, the bot archives only the invalid auth credentials and preserves the advert configuration and media for the next pairing.
 
