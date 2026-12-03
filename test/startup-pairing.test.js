@@ -36,6 +36,8 @@ test('self-message guard blocks bot replies from re-entering command routing', (
   assert.equal(isSelfMessage(sock, { key: { fromMe: true, remoteJid: '254700000000@s.whatsapp.net', id: 'typed-self-chat' } }), false)
   sock._orbitGrowthSentMessageIds = new Set(['bot-self-chat'])
   assert.equal(isSelfMessage(sock, { key: { fromMe: true, remoteJid: '254700000000@s.whatsapp.net', id: 'bot-self-chat' } }), true)
+  const lidSock = { user: { id: '254700000000:1@s.whatsapp.net', lid: '123456789@lid' } }
+  assert.equal(isSelfMessage(lidSock, { key: { fromMe: true, remoteJid: '123456789@lid', id: 'typed-lid-chat' } }), false)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '254700000000@s.whatsapp.net' } }), false)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '254700000000@s.whatsapp.net', senderPn: '254700000000@s.whatsapp.net' } }), false)
   assert.equal(isSelfMessage(sock, { key: { remoteJid: '123@g.us', participant: '254700000000@s.whatsapp.net' } }), true)

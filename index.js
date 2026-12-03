@@ -109,19 +109,23 @@ function isAdvertCommand(text, prefix = configuredCommandPrefix()) {
   return new RegExp(pattern, 'i').test(raw)
 }
 function isSelfMessage(sock, message) {
-  const account = normalizeNumber(String(sock?.user?.id || sock?.user?.jid || '').split('@')[0].split(':')[0])
+  const identities = [sock?.user?.id, sock?.user?.jid, sock?.user?.lid, process.env.OWNER_NUMBER]
+    .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
+    .filter(Boolean)
+  const account = identities[0] || ''
   const remoteJid = normalizeNumber(String(message?.key?.remoteJid || '').split('@')[0].split(':')[0])
+  const isOwnChat = Boolean(remoteJid && identities.some(identity => remoteJid === identity || remoteJid.endsWith(identity) || identity.endsWith(remoteJid)))
   if (message?.key?.fromMe === true) {
     // WhatsApp marks manually typed messages in the linked account's
     // "Message yourself" chat as fromMe=true. Only suppress self-chat
     // messages whose IDs were actually created by this bot process.
-    if (account && remoteJid && (remoteJid === account || remoteJid.endsWith(account) || account.endsWith(remoteJid))) {
+    if (isOwnChat) {
       return Boolean(sock?._orbitGrowthSentMessageIds?.has(message.key?.id))
     }
     return true
   }
   if (!account) return false
-  if (remoteJid && (remoteJid === account || remoteJid.endsWith(account) || account.endsWith(remoteJid))) return false
+  if (isOwnChat) return false
   // A message sent from the owner's phone to the linked account can use the
   // bot's own remoteJid while still having fromMe=false. Do not discard that
   // self-chat; only a participant/sender identity proves it came from the bot.
