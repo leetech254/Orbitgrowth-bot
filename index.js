@@ -205,11 +205,16 @@ function rotateAuthDirectory(directory = authDir) {
   fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 })
   if (fs.existsSync(directory)) {
     const backup = `${directory}.logged-out-${new Date().toISOString().replace(/[:.]/g, '-')}`
-    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || name === '.pairing-settings.json' || name === '.bot-settings.json' || /^advert-[\w-]+\.jpg$/i.test(name))
+    const preservedNames = fs.readdirSync(directory).filter(name => name === 'data' || name === 'advertisements.json' || name === '.channel-automation.json' || name === '.pairing-settings.json' || name === '.bot-settings.json' || /^advert-[\w-]+\.jpg$/i.test(name))
     try {
       fs.renameSync(directory, backup)
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-      for (const name of preservedNames) fs.copyFileSync(path.join(backup, name), path.join(directory, name))
+      for (const name of preservedNames) {
+        const source = path.join(backup, name)
+        const target = path.join(directory, name)
+        if (fs.statSync(source).isDirectory()) fs.cpSync(source, target, { recursive: true, force: true })
+        else fs.copyFileSync(source, target)
+      }
       logger.warn({ backup, preserved: preservedNames.length }, 'Invalid WhatsApp session moved aside; advert configuration was preserved')
     } catch (error) {
       logger.warn({ err: error }, 'Could not archive the invalid WhatsApp session; recreating its files in place')

@@ -107,6 +107,8 @@ test('logged-out auth is archived instead of being reused forever', () => {
   fs.writeFileSync(path.join(auth, '.pairing-settings.json'), '{"pairingMode":"code"}')
   fs.writeFileSync(path.join(auth, '.bot-settings.json'), '{"menuStyle":"minimal"}')
   fs.writeFileSync(path.join(auth, 'advert-demo.jpg'), 'image')
+  fs.mkdirSync(path.join(auth, 'data'), { recursive: true })
+  fs.writeFileSync(path.join(auth, 'data', 'orbitGrowthSettings.json'), '{"enabled":false}')
   try {
     rotateAuthDirectory(auth)
     assert.equal(fs.existsSync(path.join(auth, 'creds.json')), false)
@@ -115,6 +117,7 @@ test('logged-out auth is archived instead of being reused forever', () => {
     assert.equal(fs.existsSync(path.join(auth, '.pairing-settings.json')), true)
     assert.equal(fs.existsSync(path.join(auth, '.bot-settings.json')), true)
     assert.equal(fs.existsSync(path.join(auth, 'advert-demo.jpg')), true)
+    assert.equal(fs.readFileSync(path.join(auth, 'data', 'orbitGrowthSettings.json'), 'utf8'), '{"enabled":false}')
     assert.equal(fs.readdirSync(root).filter(name => name.startsWith('auth.logged-out-')).length, 1)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })

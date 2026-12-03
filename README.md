@@ -15,14 +15,14 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Owner-only scheduled advertising to all or selected participating groups, including image adverts and captions.
 - Shared outbound pacing, rate caps, retry backoff, and duplicate suppression for adverts and channel forwarding.
 - Automatically follows and reacts to the Orbit Growth WhatsApp channel and includes the channel link in customer support replies.
-- Persistent Baileys auth session under `AUTH_DIR` (default `./session`). Use a persistent host volume or durable storage on ephemeral hosts.
+- Persistent Baileys auth session under `AUTH_DIR` (default `./session`) and persistent support/runtime settings under `DATA_DIR` (default `./data` when not hosted, or `<AUTH_DIR>/data` on hosted deployments). Use a persistent host volume or durable storage on ephemeral hosts.
 - Hosted `/health` and `/pairing` endpoints. The server binds the provider-assigned `PORT` (or `SERVER_PORT` on panel hosts) before WhatsApp authentication starts, so slow pairing or session recovery does not cause a deployment health timeout.
 - The `/pairing` page is a responsive control center with a dashboard, connected-state banner, QR and phone-code pairing, feature menu, live health state, and settings. The selected pairing method is stored in `.pairing-settings.json` inside `AUTH_DIR`.
 - The WhatsApp control menu is available with `menu`, `help`, or `start` (and their configured-prefix forms). It organizes customer support, order lookup, adverts, channel automation, pairing, health, settings, and deployment status.
 - Customer order and support instructions are always shown prefixless (`order`, `orders`, and natural-language questions). The configured command prefix is reserved for owner-only controls and is shown only in the owner DM menu/help.
 - Owner advertising controls use the configured prefix, for example `.advert ...`; advertising remains owner-only. Customer order and support conversations remain prefixless.
 - Owner-only `settings` shows persistent runtime configuration; `settings menu premium`, `settings menu minimal`, and `settings menu terminal` change the saved menu style in `.bot-settings.json`. Owner-only `update` automatically downloads the latest GitHub `main` archive, preserves `.env`, auth/session, data, and settings, installs dependencies, confirms completion, and restarts through the hosting supervisor.
-- The owner receives a clear restart status message after a successful WhatsApp open event showing `ONLINE`, `CONNECTED`, `READY AND RESPONDING`, the configured owner number, and the active command prefix. A reconnecting message is sent only after an already-connected session drops. Saved credentials, pairing preferences, adverts, channel state, and bot settings are preserved across ordinary restarts and session rotation.
+- The owner receives a clear restart status message after a successful WhatsApp open event showing `ONLINE`, `CONNECTED`, `READY AND RESPONDING`, the configured owner number, and the active command prefix. A reconnecting message is sent only after an already-connected session drops. Saved credentials, pairing preferences, Orbit Growth support state, adverts, channel state, runtime data, and bot settings are preserved across ordinary restarts, session rotation, and automatic GitHub updates.
 
 ## Configuration
 
@@ -31,6 +31,7 @@ ORBIT_GROWTH_API_URL=https://orbitgrowth.leetec.online
 ORBIT_GROWTH_API_KEY=your_api_key
 OWNER_NUMBER=2547XXXXXXXX
 AUTH_DIR=./session
+DATA_DIR=./data
 PORT=8000
 PAIRING_MODE=qr
 COMMAND_PREFIX=.
