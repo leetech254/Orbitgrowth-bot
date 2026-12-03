@@ -14,10 +14,19 @@ const SETTINGS_PATH = path.join(resolveAuthDir(process.env), 'advertisements.jso
 const MIN_INTERVAL_MS = 10 * 60 * 1000
 const MAX_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000
 const TICK_MS = 60 * 1000
+const DEFAULT_DAILY_MESSAGE = '📢 Orbit Growth is available. Contact us for support and updates.'
 let activeSocket = null
 let schedulerTimer = null
 const sending = new Set()
 let storageWarningShown = false
+
+function normalizeDailyTime(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return ''
+  const hour = Number(match[1]); const minute = Number(match[2])
+  if (hour > 23 || minute > 59) return ''
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
 
 function ensureDir() {
   fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true, mode: 0o700 })
@@ -35,7 +44,7 @@ function requestDurableSync() {
 function loadState() {
   try {
     const parsed = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'))
-    if (!parsed || typeof parsed !== 'object' || !parsed.groups || typeof parsed.groups !== 'object' || Array.isArray(parsed.groups)) return { version: 2, groups: {}, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
+    if (!parsed || typeof parsed !== 'object' || !parsed.groups || typeof parsed.groups !== 'object' || Array.isArray(parsed.groups)) return { version: 3, groups: {}, advertGroups: [], dailyAdvert: { enabled: false, message: DEFAULT_DAILY_MESSAGE, times: [], lastSentSlots: {} }, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
     const groups = {}
     for (const [rawJid, rawConfig] of Object.entries(parsed.groups)) {
       const jid = normalizeGroupJid(rawJid)
@@ -44,9 +53,12 @@ function loadState() {
       groups[jid] = { ...rawConfig, enabled: rawConfig.enabled === true, intervalMs: Number.isFinite(intervalMs) ? intervalMs : 0, message: String(rawConfig.message || ''), media: rawConfig.media || null }
     }
     const channelJids = [...new Set((Array.isArray(parsed.channelJids) ? parsed.channelJids : [parsed.channelJid]).filter((jid) => /^\d+@newsletter$/.test(jid)))]
-    return { ...parsed, version: 2, groups, channelJids, channelJid: channelJids[0] || null, channelForwardingEnabled: parsed.channelForwardingEnabled === true, channelMessageIds: Array.isArray(parsed.channelMessageIds) ? parsed.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(parsed.channelDeliveryKeys) ? parsed.channelDeliveryKeys.filter(Boolean).slice(-500) : [] }
+    const daily = parsed.dailyAdvert && typeof parsed.dailyAdvert === 'object' ? parsed.dailyAdvert : {}
+    const dailyTimes = [...new Set((Array.isArray(daily.times) ? daily.times : []).map(normalizeDailyTime).filter(Boolean))].sort()
+    const advertGroups = [...new Set((Array.isArray(parsed.advertGroups) ? parsed.advertGroups : []).map(normalizeGroupJid).filter(Boolean))]
+    return { ...parsed, version: 3, groups, advertGroups, dailyAdvert: { enabled: daily.enabled === true, message: String(daily.message || DEFAULT_DAILY_MESSAGE).trim().slice(0, 4096) || DEFAULT_DAILY_MESSAGE, times: dailyTimes, lastSentSlots: daily.lastSentSlots && typeof daily.lastSentSlots === 'object' ? daily.lastSentSlots : {} }, channelJids, channelJid: channelJids[0] || null, channelForwardingEnabled: parsed.channelForwardingEnabled === true, channelMessageIds: Array.isArray(parsed.channelMessageIds) ? parsed.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(parsed.channelDeliveryKeys) ? parsed.channelDeliveryKeys.filter(Boolean).slice(-500) : [] }
   } catch (_) {
-    return { version: 2, groups: {}, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
+    return { version: 3, groups: {}, advertGroups: [], dailyAdvert: { enabled: false, message: DEFAULT_DAILY_MESSAGE, times: [], lastSentSlots: {} }, channelJids: [], channelForwardingEnabled: false, channelMessageIds: [], channelDeliveryKeys: [] }
   }
 }
 
@@ -57,7 +69,10 @@ function saveState(state) {
     const selectedChannels = Array.isArray(state.channelJids)
       ? state.channelJids.filter((jid) => /^\d+@newsletter$/.test(jid))
       : (/^\d+@newsletter$/.test(state.channelJid || '') ? [state.channelJid] : [])
-    fs.writeFileSync(temporary, JSON.stringify({ version: 2, groups: state.groups || {}, channelJids: selectedChannels, channelJid: selectedChannels[0] || null, channelForwardingEnabled: state.channelForwardingEnabled === true, channelMessageIds: Array.isArray(state.channelMessageIds) ? state.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(state.channelDeliveryKeys) ? state.channelDeliveryKeys.filter(Boolean).slice(-500) : [], updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 })
+    const daily = state.dailyAdvert && typeof state.dailyAdvert === 'object' ? state.dailyAdvert : {}
+    const dailyTimes = [...new Set((Array.isArray(daily.times) ? daily.times : []).map(normalizeDailyTime).filter(Boolean))].sort()
+    const advertGroups = [...new Set((Array.isArray(state.advertGroups) ? state.advertGroups : []).map(normalizeGroupJid).filter(Boolean))]
+    fs.writeFileSync(temporary, JSON.stringify({ version: 3, groups: state.groups || {}, advertGroups, dailyAdvert: { enabled: daily.enabled === true, message: String(daily.message || DEFAULT_DAILY_MESSAGE).trim().slice(0, 4096) || DEFAULT_DAILY_MESSAGE, times: dailyTimes, lastSentSlots: daily.lastSentSlots && typeof daily.lastSentSlots === 'object' ? Object.fromEntries(Object.entries(daily.lastSentSlots).slice(-96)) : {} }, channelJids: selectedChannels, channelJid: selectedChannels[0] || null, channelForwardingEnabled: state.channelForwardingEnabled === true, channelMessageIds: Array.isArray(state.channelMessageIds) ? state.channelMessageIds.filter(Boolean).slice(-100) : [], channelDeliveryKeys: Array.isArray(state.channelDeliveryKeys) ? state.channelDeliveryKeys.filter(Boolean).slice(-500) : [], updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 })
     const file = fs.openSync(temporary, 'r+')
     try { fs.fsyncSync(file) } finally { fs.closeSync(file) }
     fs.renameSync(temporary, SETTINGS_PATH)
@@ -162,6 +177,12 @@ function formatInterval(milliseconds) {
   return `${minutes}m`
 }
 
+function dailySlot(date = new Date()) {
+  const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return { key: `${dateKey} ${time}`, time }
+}
+
 function configuredCommandPrefix(context = {}) {
   const configuredPrefix = Object.prototype.hasOwnProperty.call(context, 'prefix')
     ? String(context.prefix ?? '')
@@ -214,7 +235,8 @@ function advertHelp(context = {}) {
     `• ${example(' set 1,3 6h | Your advert text')} — configure selected groups`,
     `• Reply to an image with ${example(' set all 6h')} or ${example(' set 1,3 6h')}`,
     `• Add a caption with ${example(' set all 6h | Caption text')}`,
-    `• ${example(' on/off/status/now/clear all')} — manage all configured groups`,
+    `• ${example(' on/off')} — enable or pause every configured advert group`,
+    `• ${example(' on/off/status/now/clear all')} — manage all participating groups`,
     `• ${example(' all on/off/status/now/clear')} — shortcut for all groups`,
     `• ${example(' clear')} — clear all group adverts from owner DM`,
     `• ${example(' clear 1,3')} — clear selected groups only`,
@@ -401,8 +423,11 @@ function channelActionButtons() {
 
 function configuredChannelJids(state) {
   if (state.channelForwardingEnabled === false) return new Set()
-  const configured = Array.isArray(state.channelJids) ? new Set() : new Set(existingChannelJids())
-  for (const jid of selectedChannelJids(state)) configured.add(jid)
+  const selected = selectedChannelJids(state)
+  // `.advert channel on` may be issued before the post-pairing channel follow
+  // callback has written its JID. In that case use the followed Orbit Growth
+  // channel automatically as soon as its metadata becomes available.
+  const configured = selected.size ? selected : new Set(existingChannelJids())
   return configured
 }
 
@@ -579,6 +604,18 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
       return reply(sock, chatId, message, saved
         ? `✅ Cleared *${removed}* advert configuration(s) from all groups. Channel settings were not changed.`
         : '⚠️ Could not persist clearing the adverts because storage is full.')
+    }
+    if (['on', 'off', 'enable', 'disable'].includes(action) && args.length === 0) {
+      const enabled = ['on', 'enable'].includes(action)
+      const configured = Object.values(state.groups || {}).filter((config) => config && (config.message || config.media) && config.intervalMs)
+      for (const config of configured) {
+        config.enabled = enabled
+        if (enabled) config.nextAt = Math.max(Date.now() + config.intervalMs, Number(config.nextAt || 0))
+      }
+      const saved = saveState(state)
+      return reply(sock, chatId, message, saved
+        ? `✅ Advertising ${enabled ? 'enabled' : 'paused'} for *${configured.length}* configured group(s).`
+        : '⚠️ Could not persist the setting because storage is full.')
     }
     // DM group syntax: `.advert set <list number|full group number> 6h | text`
     // and `.advert on|off|status|now|clear <target>`.

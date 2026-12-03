@@ -148,3 +148,26 @@ test('owner DM single edit updates text and interval while preserving enabled st
     restore(advert.SETTINGS_PATH, original)
   }
 })
+
+test('owner DM on and off without a target controls every configured advert group', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    advert.saveState({ groups: {
+      '111@g.us': { enabled: false, intervalMs: 3600000, message: 'One' },
+      '222@g.us': { enabled: false, intervalMs: 7200000, message: 'Two' }
+    } })
+    const sock = socket()
+    const chatId = '254700000000@s.whatsapp.net'
+    const dm = { key: { remoteJid: chatId }, message: { conversation: '.advert on' } }
+    await advert.advertCommand(sock, chatId, dm, '.advert on', { isOwnerOrSudoCheck: true, isGroup: false })
+    assert.equal(advert.loadState().groups['111@g.us'].enabled, true)
+    assert.equal(advert.loadState().groups['222@g.us'].enabled, true)
+    await advert.advertCommand(sock, chatId, dm, '.advert off', { isOwnerOrSudoCheck: true, isGroup: false })
+    assert.equal(advert.loadState().groups['111@g.us'].enabled, false)
+    assert.equal(advert.loadState().groups['222@g.us'].enabled, false)
+  } finally {
+    if (original === null) fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    else fs.writeFileSync(advert.SETTINGS_PATH, original)
+  }
+})

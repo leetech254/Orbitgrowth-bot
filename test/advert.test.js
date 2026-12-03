@@ -263,3 +263,24 @@ test('owner can inspect and manage followed channel sources explicitly', async (
     else fs.writeFileSync(channelStatePath, originalChannels)
   }
 })
+
+test('channel on uses the followed Orbit Growth channel by default when no source was manually selected', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  const path = require('node:path')
+  const channelStatePath = path.join(path.dirname(advert.SETTINGS_PATH), '.channel-automation.json')
+  const originalChannels = fs.existsSync(channelStatePath) ? fs.readFileSync(channelStatePath) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    fs.writeFileSync(channelStatePath, JSON.stringify({ accounts: { bot: { channelJids: { orbit: '777@newsletter' } } } }))
+    advert.saveState({ channelJids: [], channelForwardingEnabled: true, groups: { '111@g.us': { enabled: true, intervalMs: 3600000, message: 'Target' } } })
+    const sock = mockSocket()
+    const forwarded = await advert.handleChannelUpdate(sock, { key: { remoteJid: '777@newsletter', id: 'orbit-default-1' }, message: { conversation: 'Orbit Growth update' } })
+    assert.equal(forwarded, true)
+    assert.equal(sock.sent[0].chatId, '111@g.us')
+  } finally {
+    if (original === null) fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    else fs.writeFileSync(advert.SETTINGS_PATH, original)
+    if (originalChannels === null) fs.rmSync(channelStatePath, { force: true })
+    else fs.writeFileSync(channelStatePath, originalChannels)
+  }
+})
