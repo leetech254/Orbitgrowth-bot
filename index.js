@@ -15,6 +15,7 @@ const authDir = resolveAuthDir(process.env)
 const channelStatePath = path.join(authDir, '.channel-automation.json')
 const pairingSettingsPath = path.join(authDir, '.pairing-settings.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
+const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn' })
 const seenMessages = new Map()
 const runtime = { connection: 'starting', ready: false, connected: false, registered: false, error: '', authDir }
 let reconnectTimer = null
@@ -145,7 +146,13 @@ function setupPairingServer() {
     saveSettings: settings => savePairingSettings({ ...readPairingSettings(), ...settings }),
     getRuntime: () => ({ ...runtime }),
     onMode: async mode => { pairingServer.setMode(mode); if (!activeSocket && !starting) await start() },
-    requestPairingCode: async phone => (await waitForPairingSocket()).requestPairingCode(phone)
+    requestPairingCode: async phone => {
+      const phoneSuffix = String(phone).slice(-4)
+      logger.info({ phoneSuffix }, 'Requesting WhatsApp phone pairing code')
+      const code = await (await waitForPairingSocket()).requestPairingCode(phone)
+      logger.info({ phoneSuffix }, 'WhatsApp phone pairing code generated')
+      return code
+    }
   })
   pairingServer.setMode(initialMode)
   return pairingServer.listen().then(address => logger.info({ address, pairing: `http://0.0.0.0:${port}/pairing` }, 'Orbit Growth health and pairing server listening'))
@@ -163,7 +170,8 @@ async function start() {
   runtime.connection = 'connecting'
   runtime.error = ''
   if (pairingServer) pairingServer.setQr('')
-  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }, logger, markOnlineOnConnect: false, syncFullHistory: false })
+  logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection')
+  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) }, logger: whatsappLogger, markOnlineOnConnect: false, syncFullHistory: false })
   activeSocket = sock
   starting = false
   sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
@@ -171,8 +179,11 @@ async function start() {
 
   sock.ev.on('connection.update', async update => {
     const { connection, lastDisconnect, qr } = update
-    if (qr && pairingServer) pairingServer.setQr(qr)
-    if (connection) runtime.connection = connection
+    if (qr && pairingServer) { pairingServer.setQr(qr); logger.info('WhatsApp QR code ready in the pairing page') }
+    if (connection) {
+      runtime.connection = connection
+      if (connection === 'connecting') logger.info({ registered: runtime.registered }, 'WhatsApp websocket connecting')
+    }
     if (connection === 'open') {
       runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
       const account = sock.user?.id || sock.user?.jid
@@ -188,6 +199,7 @@ async function start() {
       runtime.error = lastDisconnect?.error?.message || `WhatsApp connection closed${status ? ` (status ${status})` : ''}.`
       if (status !== DisconnectReason.loggedOut) {
         clearTimeout(reconnectTimer)
+        logger.warn({ status: status || 'unknown', error: runtime.error, retryInMs: 3000 }, 'WhatsApp connection closed; reconnect scheduled')
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), 3000)
         reconnectTimer.unref?.()
       } else {
@@ -195,7 +207,7 @@ async function start() {
         runtime.error = 'The saved WhatsApp session was logged out. A fresh pairing window is starting.'
         if (pairingServer) pairingServer.setQr('')
         rotateAuthDirectory()
-        logger.warn('WhatsApp session logged out; invalid credentials were archived and fresh pairing is starting.')
+        logger.warn({ status, error: runtime.error }, 'WhatsApp session logged out; credentials archived and fresh pairing scheduled')
         clearTimeout(reconnectTimer)
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Fresh pairing restart failed') }), 1000)
         reconnectTimer.unref?.()
