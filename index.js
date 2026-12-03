@@ -370,6 +370,11 @@ async function start() {
         authDir
       })
       if (controlled) continue
+      if (owner && /^advert(?=\s|$)/i.test(rawText) && !isAdvertCommand(rawText, prefix)) {
+        const advertCommand = prefix ? `${prefix}advert` : 'advert'
+        await sock.sendMessage(chatId, { text: `Owner advertising commands must use the configured prefix. Use ${advertCommand} help or ${advertCommand} set all 8h | Your advert text.` }, { quoted: message }).catch(() => {})
+        continue
+      }
       if (isAdvertCommand(rawText, prefix)) {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
         await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
