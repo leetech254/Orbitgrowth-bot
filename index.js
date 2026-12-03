@@ -15,13 +15,15 @@ const authDir = resolveAuthDir(process.env)
 const channelStatePath = path.join(authDir, '.channel-automation.json')
 const pairingSettingsPath = path.join(authDir, '.pairing-settings.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
-const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn' })
+const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' })
 const seenMessages = new Map()
 const runtime = { connection: 'starting', ready: false, connected: false, registered: false, error: '', authDir }
 let reconnectTimer = null
+let reconnectAttempts = 0
 let activeSocket = null
 let starting = false
 let pairingServer = null
+let startupLogged = false
 
 function readChannelState() { try { return JSON.parse(fs.readFileSync(channelStatePath, 'utf8')) } catch (_) { return { accounts: {} } } }
 function saveChannelState(state) {
@@ -43,6 +45,18 @@ function savePairingSettings(settings) {
   fs.renameSync(temporary, pairingSettingsPath)
 }
 function delay(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)) }
+function disconnectStatus(error) {
+  return error?.output?.statusCode || error?.statusCode || error?.data?.statusCode || error?.data?.attrs?.code || error?.cause?.output?.statusCode || error?.cause?.statusCode || 0
+}
+function disconnectMessage(error, status) {
+  const message = String(error?.message || '').trim()
+  if (message && message !== 'Connection Failure') return message
+  if (status === DisconnectReason.loggedOut) return 'WhatsApp logged out this device.'
+  if (status === DisconnectReason.badSession) return 'WhatsApp rejected the saved session.'
+  if (status === DisconnectReason.multideviceMismatch) return 'WhatsApp reported a device/session mismatch.'
+  if (status === 405) return 'WhatsApp rejected the WebSocket connection.'
+  return message || 'WhatsApp connection closed.'
+}
 async function waitForPairingSocket(timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs
   let lastError = null
@@ -170,8 +184,17 @@ async function start() {
   runtime.connection = 'connecting'
   runtime.error = ''
   if (pairingServer) pairingServer.setQr('')
-  logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection')
-  const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) }, logger: whatsappLogger, markOnlineOnConnect: false, syncFullHistory: false })
+  if (!startupLogged) { logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection'); startupLogged = true }
+  const sock = makeWASocket({
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) },
+    logger: whatsappLogger,
+    browser: ['Ubuntu', 'Chrome', '20.0.04'],
+    markOnlineOnConnect: true,
+    syncFullHistory: false,
+    defaultQueryTimeoutMs: 60_000,
+    connectTimeoutMs: 60_000,
+    keepAliveIntervalMs: Number(process.env.WA_KEEPALIVE_MS || 10_000)
+  })
   activeSocket = sock
   starting = false
   sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
@@ -182,9 +205,10 @@ async function start() {
     if (qr && pairingServer) { pairingServer.setQr(qr); logger.info('WhatsApp QR code ready in the pairing page') }
     if (connection) {
       runtime.connection = connection
-      if (connection === 'connecting') logger.info({ registered: runtime.registered }, 'WhatsApp websocket connecting')
+      if (connection === 'connecting') logger.debug({ registered: runtime.registered }, 'WhatsApp websocket connecting')
     }
     if (connection === 'open') {
+      reconnectAttempts = 0
       runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
@@ -195,16 +219,20 @@ async function start() {
       runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
       if (activeSocket !== sock) return
       activeSocket = null
-      const status = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode
-      runtime.error = lastDisconnect?.error?.message || `WhatsApp connection closed${status ? ` (status ${status})` : ''}.`
-      if (status !== DisconnectReason.loggedOut) {
+      const status = disconnectStatus(lastDisconnect?.error)
+      const message = disconnectMessage(lastDisconnect?.error, status)
+      runtime.error = `${message}${status ? ` (status ${status})` : ''}`
+      const requiresFreshPairing = [DisconnectReason.loggedOut, DisconnectReason.badSession, DisconnectReason.multideviceMismatch].includes(status)
+      if (!requiresFreshPairing) {
         clearTimeout(reconnectTimer)
-        logger.warn({ status: status || 'unknown', error: runtime.error, retryInMs: 3000 }, 'WhatsApp connection closed; reconnect scheduled')
-        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), 3000)
+        reconnectAttempts += 1
+        const retryInMs = Math.min(120_000, 15_000 * (2 ** Math.min(reconnectAttempts - 1, 3)))
+        if (reconnectAttempts === 1 || reconnectAttempts % 5 === 0) logger.warn({ status: status || 'unknown', error: runtime.error, retryInMs, attempt: reconnectAttempts }, 'WhatsApp connection closed; reconnect scheduled')
+        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), retryInMs)
         reconnectTimer.unref?.()
       } else {
         runtime.registered = false
-        runtime.error = 'The saved WhatsApp session was logged out. A fresh pairing window is starting.'
+        runtime.error = `${message} A fresh pairing window is starting.`
         if (pairingServer) pairingServer.setQr('')
         rotateAuthDirectory()
         logger.warn({ status, error: runtime.error }, 'WhatsApp session logged out; credentials archived and fresh pairing scheduled')
@@ -249,4 +277,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, resolveAuthDir: () => authDir }

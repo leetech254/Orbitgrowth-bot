@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, isAdvertCommand, isSelfMessage, resolvePort, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isSelfMessage, resolvePort, rotateAuthDirectory } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -48,6 +48,13 @@ test('host port resolution accepts SERVER_PORT and prefers PORT when both are se
   assert.equal(resolvePort({ SERVER_PORT: '18081' }), '18081')
   assert.equal(resolvePort({ PORT: '18080', SERVER_PORT: '18081' }), '18080')
   assert.equal(resolvePort({}), '')
+})
+
+test('disconnect status extraction handles Baileys error shapes', () => {
+  assert.equal(disconnectStatus({ output: { statusCode: 401 } }), 401)
+  assert.equal(disconnectStatus({ statusCode: 515 }), 515)
+  assert.equal(disconnectStatus({ cause: { output: { statusCode: 500 } } }), 500)
+  assert.equal(disconnectStatus({ message: 'Connection Failure' }), 0)
 })
 
 test('logged-out auth is archived instead of being reused forever', () => {
