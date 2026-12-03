@@ -68,6 +68,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
   assert.deepEqual(orbit.parseCustomerQuestion('Can you help me?'), { topic: 'support' })
+  assert.deepEqual(orbit.parseCustomerQuestion('What features can I use?'), { topic: 'features' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Show all customer options'), { topic: 'features' })
   assert.deepEqual(orbit.parseCustomerQuestion('Why was my payment charged but my order is still not working?'), { topic: 'support_followup', question: 'Why was my payment charged but my order is still not working' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
   assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)
@@ -123,6 +125,21 @@ test('customer support help is prefixless while owner help shows owner prefixes'
   const ownerHelp = ownerSock.sent.at(-1).payload.text
   assert.match(ownerHelp, /• \.orbit order <order ID>/)
   assert.match(ownerHelp, /• \.orbit reply/)
+})
+
+test('customer feature discovery lists every customer-safe capability without owner controls', async () => {
+  const jid = '254700000096@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'What can you do?' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, 'What can you do?', { isGroup: false, prefix: '.' })
+  const reply = sock.sent.at(-1).payload.text
+  assert.match(reply, /Order lookup/i)
+  assert.match(reply, /All orders/i)
+  assert.match(reply, /Payments and wallet/i)
+  assert.match(reply, /Refunds and cancellation/i)
+  assert.match(reply, /Support follow-up/i)
+  assert.doesNotMatch(reply, /advert/i)
+  assert.doesNotMatch(reply, /\.orbit/i)
 })
 
 test('unknown customer messages receive natural prefixless guidance', async () => {

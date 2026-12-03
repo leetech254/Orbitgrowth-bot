@@ -5,6 +5,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 ## Features
 
 - Prefixless customer conversations in private WhatsApp chat: greetings, FAQs, delivery, payment, refunds, cancellation, pricing, security, and support guidance.
+- Customers can ask `What can you do?`, `show all features`, `customer options`, or `available services` to receive the complete customer-safe feature menu without seeing owner controls.
 - Complex or unclassified customer questions are preserved with a support reference, forwarded to the owner chat for follow-up, and acknowledged with the customer's actual message instead of a repeated generic fallback.
 - Order lookup by order ID and all-order lookup by checkout email through the Orbit Growth API.
 - Owner-only support-ticket replies.
