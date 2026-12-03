@@ -29,6 +29,18 @@ function saveChannelState(state) {
   fs.renameSync(temporary, channelStatePath)
 }
 function normalizeNumber(value) { return String(value || '').replace(/\D/g, '') }
+function configuredCommandPrefix() {
+  const raw = process.env.COMMAND_PREFIX ?? process.env.PREFIX
+  if (raw === undefined) return '.'
+  const value = String(raw).trim()
+  return value.toLowerCase() === 'none' ? '' : value
+}
+function isAdvertCommand(text, prefix = configuredCommandPrefix()) {
+  const raw = String(text || '').trim()
+  const escaped = String(prefix || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = prefix ? `^${escaped}\\s*advert(?=\\s|$)` : '^advert(?=\\s|$)'
+  return new RegExp(pattern, 'i').test(raw)
+}
 function isSelfMessage(sock, message) {
   if (message?.key?.fromMe === true) return true
   const account = normalizeNumber(String(sock?.user?.id || sock?.user?.jid || '').split('@')[0].split(':')[0])
@@ -166,11 +178,12 @@ async function start() {
       if (chatId === 'status@broadcast') continue
       const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message); const rawText = textOf(message).trim()
       if (!rawText) continue
-      if (rawText.toLowerCase().startsWith('.advert')) {
+      const prefix = configuredCommandPrefix()
+      if (isAdvertCommand(rawText, prefix)) {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
-        await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix: '.' }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
+        await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
       }
-      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix: '.', channelLinks: CHANNEL_LINKS }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
+      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
     }
   })
   return sock
@@ -184,4 +197,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }

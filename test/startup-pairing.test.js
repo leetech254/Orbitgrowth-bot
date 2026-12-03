@@ -8,7 +8,28 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { isSelfMessage, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, isAdvertCommand, isSelfMessage, rotateAuthDirectory } = require('../index')
+
+test('runtime prefix supports custom values and none', () => {
+  const previousCommandPrefix = process.env.COMMAND_PREFIX
+  const previousPrefix = process.env.PREFIX
+  try {
+    delete process.env.COMMAND_PREFIX
+    process.env.PREFIX = '!!'
+    assert.equal(configuredCommandPrefix(), '!!')
+    assert.equal(isAdvertCommand('!!   advert status', '!!'), true)
+    assert.equal(isAdvertCommand('.advert status', '!!'), false)
+    process.env.COMMAND_PREFIX = 'none'
+    assert.equal(configuredCommandPrefix(), '')
+    assert.equal(isAdvertCommand('advert status', ''), true)
+    assert.equal(isAdvertCommand('.advert status', ''), false)
+  } finally {
+    if (previousCommandPrefix === undefined) delete process.env.COMMAND_PREFIX
+    else process.env.COMMAND_PREFIX = previousCommandPrefix
+    if (previousPrefix === undefined) delete process.env.PREFIX
+    else process.env.PREFIX = previousPrefix
+  }
+})
 
 test('self-message guard blocks bot replies from re-entering command routing', () => {
   const sock = { user: { id: '254700000000:1@s.whatsapp.net' } }

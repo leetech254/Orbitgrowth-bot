@@ -59,6 +59,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parsePrefixlessControl('orbitgrowth off', { prefix: '.' }), { action: 'off' })
   assert.deepEqual(orbit.parsePrefixlessControl('.orbit growth status', { prefix: '.' }), { action: 'status' })
   assert.deepEqual(orbit.parseCommand('orbit growth off', { prefix: 'none' }), { action: 'off' })
+  assert.deepEqual(orbit.parseCommand('!!   orbit   order   OG-123', { prefix: '!!' }), { action: 'order', rest: 'OG-123' })
   assert.deepEqual(orbit.parseCustomerQuestion('Where is my order?'), { topic: 'order_status', orderId: null })
   assert.deepEqual(orbit.parseCustomerQuestion('Where is my order OG-12345?'), { topic: 'order_status', orderId: 'OG-12345' })
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })

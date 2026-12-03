@@ -22,9 +22,12 @@ OWNER_NUMBER=2547XXXXXXXX
 AUTH_DIR=./session
 PORT=8000
 PAIRING_MODE=qr
+COMMAND_PREFIX=.
 ```
 
 `OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`. On a hosted deployment, open `/pairing` on the public app URL and choose QR or phone-code pairing; use `/health` for provider checks. Set `PAIRING_MODE=code` to open the page in phone-code mode. The bot never deletes a valid saved session during an ordinary restart.
+
+`COMMAND_PREFIX` controls owner command prefixes and accepts any text, for example `.`, `!`, `!!`, or `orbit:`. Set `COMMAND_PREFIX=none` (or use the legacy `PREFIX` variable) to disable the command prefix; then use `advert ...` and `orbit ...` directly. Customer order and FAQ phrases remain prefixless in private chats. `COMMAND_PREFIX` takes precedence over `PREFIX` when both are set.
 
 For Heroku or another ephemeral host, configure a persistent volume or durable auth store if the platform supports one. If a panel injects an unwritable `/app/auth`, Orbit Growth automatically falls back to a project-local `auth` directory so the process can still boot and expose pairing; that fallback is not durable across replacement containers, so use a volume for production persistence.
 

@@ -67,6 +67,11 @@ test('advert command accepts no-prefix and configured-prefix command text with e
   }
 })
 
+test('advert parser supports multi-character custom prefixes and none', () => {
+  assert.deepEqual(advert.parseAdvertCommandText('!!   advert   status', { prefix: '!!' }), { action: 'status', rest: '' })
+  assert.deepEqual(advert.parseAdvertCommandText('advert   status', { prefix: 'none' }), { action: 'status', rest: '' })
+})
+
 test('advert state writes request durable synchronization', () => {
   const previous = global.durableAuthStore
   let syncs = 0

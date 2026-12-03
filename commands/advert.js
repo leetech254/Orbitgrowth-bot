@@ -913,6 +913,7 @@ module.exports = {
   MIN_INTERVAL_MS,
   MAX_INTERVAL_MS,
   parseInterval,
+  parseAdvertCommandText,
   mediaFromCommand,
   captionFromCommand,
   loadState,
