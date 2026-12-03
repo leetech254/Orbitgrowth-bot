@@ -35,6 +35,9 @@ function configuredCommandPrefix() {
   const value = String(raw).trim()
   return value.toLowerCase() === 'none' ? '' : value
 }
+function resolvePort(env = process.env) {
+  return String(env.PORT || env.SERVER_PORT || '').trim()
+}
 function isAdvertCommand(text, prefix = configuredCommandPrefix()) {
   const raw = String(text || '').trim()
   const escaped = String(prefix || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -96,15 +99,17 @@ function rotateAuthDirectory(directory = authDir) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
 }
 function setupPairingServer() {
-  if (pairingServer || !process.env.PORT) return Promise.resolve()
-  const port = Number(process.env.PORT)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535.')
+  const configuredPort = resolvePort()
+  if (pairingServer || !configuredPort) return Promise.resolve()
+  const port = Number(configuredPort)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT or SERVER_PORT must be an integer from 1 to 65535.')
   pairingServer = createPairingServer({
     port,
     getRuntime: () => ({ ...runtime }),
     onMode: async mode => { pairingServer.setMode(mode); if (!activeSocket && !starting) await start() },
     requestPairingCode: async phone => {
       if (!activeSocket || !runtime.ready) throw new Error('WhatsApp connection is not ready.')
+      if (typeof activeSocket.waitForSocketOpen === 'function') await activeSocket.waitForSocketOpen()
       return activeSocket.requestPairingCode(phone)
     }
   })
@@ -146,6 +151,7 @@ async function start() {
       if (activeSocket !== sock) return
       activeSocket = null
       const status = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode
+      runtime.error = lastDisconnect?.error?.message || `WhatsApp connection closed${status ? ` (status ${status})` : ''}.`
       if (status !== DisconnectReason.loggedOut) {
         clearTimeout(reconnectTimer)
         reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), 3000)
@@ -197,4 +203,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }

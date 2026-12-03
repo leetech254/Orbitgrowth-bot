@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, isAdvertCommand, isSelfMessage, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, isAdvertCommand, isSelfMessage, resolvePort, rotateAuthDirectory } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -42,6 +42,12 @@ test('auth storage falls back from a stale hosted /app path to a writable projec
   const root = path.join(os.tmpdir(), `orbit-auth-${process.pid}`)
   assert.equal(resolveAuthDir({ PORT: '8000', P_SERVER_UUID: 'server', AUTH_DIR: '/app/auth', PWD: root }), path.resolve('auth'))
   assert.equal(isWritableDirectory(root), true)
+})
+
+test('host port resolution accepts SERVER_PORT and prefers PORT when both are set', () => {
+  assert.equal(resolvePort({ SERVER_PORT: '18081' }), '18081')
+  assert.equal(resolvePort({ PORT: '18080', SERVER_PORT: '18081' }), '18080')
+  assert.equal(resolvePort({}), '')
 })
 
 test('logged-out auth is archived instead of being reused forever', () => {
