@@ -169,6 +169,7 @@ test('owner DM can inspect and immediately broadcast to enabled groups', async (
     assert.match(sock.sent.at(-1).payload.text, /333@g\.us/)
 
     await advert.advertCommand(sock, '254700000000@s.whatsapp.net', dm, '.advert now', context)
+    assert.match(sock.sent[1].payload.text, /broadcast started/i)
     const deliveries = sock.sent.filter((entry) => /Powered by LEE TECH/.test(entry.payload.text))
     assert.deepEqual(deliveries.map((entry) => entry.chatId).sort(), ['111@g.us', '222@g.us'])
     assert.match(sock.sent.at(-1).payload.text, /Sent: \*2\/2\* enabled groups/)

@@ -773,6 +773,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
             return reply(sock, chatId, message, saved ? `✅ Advertising is OFF for *${target.subject || groupId}*.` : '⚠️ Could not persist the setting because storage is full.')
           }
           if (['now', 'send'].includes(dmAction)) {
+            await reply(sock, chatId, message, `⏱️ Advert delivery started for *${target.subject || groupId}*. I’ll confirm the result shortly.`)
             const sent = await sendAdvert(sock, groupId, current, true)
             return reply(sock, chatId, message, sent ? `✅ Advert sent to *${target.subject || groupId}*.` : '❌ Advert delivery failed; the bot will retry on schedule.')
           }
@@ -839,6 +840,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
       return replyInteractive(sock, chatId, message, await ownerDmStatus(state, sock), groupActionButtons(groups.map((jid, index) => ({ jid, index: index + 1 }))))
     }
     if (action === 'now' || action === 'send') {
+      await reply(sock, chatId, message, '⏱️ Advert broadcast started for the enabled groups. I’ll confirm the delivery summary shortly.')
       const result = await sendEnabledAdverts(sock)
       return reply(sock, chatId, message, result.total
         ? `✅ Advert broadcast complete.\nSent: *${result.sent}/${result.total}* enabled groups.${result.failed ? `\nFailed and scheduled for retry: *${result.failed}*.` : ''}`
