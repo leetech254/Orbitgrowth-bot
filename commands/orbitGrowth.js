@@ -73,6 +73,7 @@ function parseCommand(userMessage, context = {}) {
   const question = parseCustomerQuestion(raw)
   if (question) {
     if (question.topic === 'order_status' && question.orderId) return { action: 'order', rest: question.orderId }
+    if (question.topic === 'support_followup') return { action: 'escalate', rest: question.question }
     return { action: 'faq', rest: question.topic }
   }
   const remainder = raw.replace(new RegExp(`^(?:${escapedPrefix}\\s*)?orbit(?=\\s|$)`, 'i'), '').trimStart()
@@ -225,6 +226,9 @@ function parseCustomerQuestion(value) {
   if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|menu|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
+  if (text.length > 90 || /\b(?:why|problem|issue|failed|failure|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text)) {
+    return { topic: 'support_followup', question: text }
+  }
   if (/\b(?:deliver(?:y|ed)|shipping|tracking|track|parcel|package|order status|order update|order completed|completion|where is my order|my order is|how long)\b/i.test(text)) return { topic: 'order_status', orderId }
   if (/\b(?:payment|pay|paid|top[ -]?up|m[ -]?pesa|paystack|wallet|deposit|balance)\b/i.test(text)) return { topic: 'payment' }
   if (/\b(?:refund|refunds|return|returns)\b/i.test(text)) return { topic: 'refund' }
@@ -340,6 +344,34 @@ async function sendCustomer(sock, chatId, message, text) {
   return send(sock, chatId, message, customerSupportMessage(text))
 }
 
+function supportReference(chatId) {
+  const suffix = String(chatId || '').replace(/\D/g, '').slice(-6) || 'guest'
+  return `OG-SUPPORT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${suffix}`
+}
+
+async function escalateCustomer(sock, chatId, message, question, context = {}) {
+  const reference = supportReference(chatId)
+  const excerpt = shorten(question, 900)
+  const ownerChatId = String(context.ownerChatId || '').trim()
+  if (ownerChatId && ownerChatId !== String(chatId)) {
+    await send(sock, ownerChatId, null, [
+      '🆘 *Orbit Growth Support follow-up*',
+      `Reference: *${reference}*`,
+      `Customer: ${String(chatId).replace(/@.*/, '')}`,
+      '',
+      excerpt,
+      '',
+      'Reply to the customer directly or use the support workflow to follow up.'
+    ].join('\n'))
+  }
+  return sendCustomer(sock, chatId, message, [
+    `I’ve recorded your question for Orbit Growth Support follow-up. Reference: *${reference}*`,
+    'A support team member will review the details and follow up. If this is about an order, please also send the order ID so the team can investigate faster.',
+    '',
+    `Your message: “${excerpt}”`
+  ].join('\n'))
+}
+
 function customerReplyText(chatId, topic, text, repeatText) {
   const key = `${String(chatId)}:${topic}`
   const now = Date.now()
@@ -402,6 +434,10 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
       : 'I can still help. Reply with an order ID or ask about delivery, payment, refunds, cancellation, pricing, or security.'
     return sendCustomer(sock, chatId, message, customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText))
+  }
+
+  if (action === 'escalate') {
+    return escalateCustomer(sock, chatId, message, rest || 'Customer requested Orbit Growth Support assistance.', context)
   }
 
   if (action === 'order' || action === 'lookup') {
@@ -471,8 +507,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   }
 
   if (context.isOwnerOrSudoCheck === true) return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${command} for help.`)
-  const guidance = 'I can help with your order or common account questions. Ask “where is my order?”, send `order <order ID>`, or ask about delivery, payment, refunds, cancellation, pricing, or account security. You can also send `menu` to see the available customer options.'
-  return sendCustomer(sock, chatId, message, customerReplyText(chatId, 'fallback', guidance, 'I’m still here. Reply with an order ID, `all`, delivery, payment, refunds, cancellation, pricing, or security.'))
+  return escalateCustomer(sock, chatId, message, userMessage, context)
 }
 
 module.exports = {

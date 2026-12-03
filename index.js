@@ -379,7 +379,7 @@ async function start() {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
         await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
       }
-      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
+      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS, ownerChatId: ownerChatId(sock) }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
     }
   })
   return sock

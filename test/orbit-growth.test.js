@@ -68,6 +68,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
   assert.deepEqual(orbit.parseCustomerQuestion('Can you help me?'), { topic: 'support' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Why was my payment charged but my order is still not working?'), { topic: 'support_followup', question: 'Why was my payment charged but my order is still not working' })
   assert.equal(orbit.parsePrefixlessRequest('Where is my order?'), null)
   assert.deepEqual(orbit.parsePendingCustomerInput('customer', '24'), null)
 })
@@ -132,6 +133,21 @@ test('unknown customer messages receive natural prefixless guidance', async () =
   const reply = sock.sent.at(-1).payload.text
   assert.match(reply, /support team on WhatsApp/i)
   assert.doesNotMatch(reply, /\.orbit/)
+})
+
+test('complex and unclassified customer questions are forwarded for support follow-up', async () => {
+  const jid = '254700000097@s.whatsapp.net'
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Why was I charged twice and why is my order still not working?' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  assert.equal(sock.sent.length, 2)
+  assert.equal(sock.sent[0].chatId, ownerJid)
+  assert.match(sock.sent[0].payload.text, /Support follow-up/)
+  assert.match(sock.sent[0].payload.text, /charged twice/i)
+  assert.equal(sock.sent[1].chatId, jid)
+  assert.match(sock.sent[1].payload.text, /recorded your question for Orbit Growth Support follow-up/i)
+  assert.match(sock.sent[1].payload.text, /charged twice/i)
 })
 
 test('repeated natural replies become concise instead of repeating the same response', async () => {
