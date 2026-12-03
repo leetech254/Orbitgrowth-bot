@@ -76,6 +76,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('How do M-Pesa payments work?'), { topic: 'payment' })
   assert.deepEqual(orbit.parseCustomerQuestion('Do I need to share my password?'), { topic: 'security' })
   assert.deepEqual(orbit.parseCustomerQuestion('Hello, what can you help me with?'), { topic: 'welcome' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Thanks for your help!'), { topic: 'thanks' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Thank you so much'), { topic: 'thanks' })
   assert.deepEqual(orbit.parseCustomerQuestion('Can you help me?'), { topic: 'support' })
   assert.deepEqual(orbit.parseCustomerQuestion('What features can I use?'), { topic: 'features' })
   assert.deepEqual(orbit.parseCustomerQuestion('Show all customer options'), { topic: 'features' })
@@ -159,6 +161,19 @@ test('unknown customer messages receive natural prefixless guidance', async () =
   const reply = sock.sent.at(-1).payload.text
   assert.match(reply, /support team on WhatsApp/i)
   assert.doesNotMatch(reply, /\.orbit/)
+})
+
+test('customer thanks receive a welcome response instead of a support ticket', async () => {
+  const jid = '254700000098@s.whatsapp.net'
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Thanks for your help!' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  assert.equal(sock.sent.length, 1)
+  assert.equal(sock.sent[0].chatId, jid)
+  assert.match(sock.sent[0].payload.text, /You’re welcome/i)
+  assert.doesNotMatch(sock.sent[0].payload.text, /ticket/i)
+  assert.doesNotMatch(sock.sent[0].payload.text, /support follow-up/i)
 })
 
 test('complex and unclassified customer questions are forwarded for support follow-up', async () => {
