@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "check": "node --check index.js && node --check lib/botControl.js && node --check lib/automaticUpdate.js && node --check lib/pairingServer.js && node --check lib/storagePaths.js && node --check commands/orbitGrowth.js && node --check commands/advert.js && npm test"
+    "check": "node --check index.js && node --check lib/botControl.js && node --check lib/automaticUpdate.js && node --check lib/pairingServer.js && node --check lib/storagePaths.js && node --check lib/storageCleanup.js && node --check commands/orbitGrowth.js && node --check commands/advert.js && npm test"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -6,6 +6,7 @@ const path = require('node:path')
 const pino = require('pino')
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys')
 const { resolveAuthDir } = require('./lib/storagePaths')
+const { cleanupStorage } = require('./lib/storageCleanup')
 const { createPairingServer } = require('./lib/pairingServer')
 const { handleBotControlCommand } = require('./lib/botControl')
 const { orbitGrowthSettings } = require('./lib/orbitGrowthSettings')
@@ -300,6 +301,8 @@ async function start() {
   starting = true
   await setupPairingServer()
   fs.mkdirSync(authDir, { recursive: true, mode: 0o700 })
+  const cleanup = cleanupStorage({ authDir })
+  if (cleanup.total > 0) logger.info({ ...cleanup }, 'Storage housekeeping removed disposable files')
   const { state, saveCreds } = await useMultiFileAuthState(authDir)
   runtime.registered = Boolean(state.creds.registered)
   runtime.connected = false
