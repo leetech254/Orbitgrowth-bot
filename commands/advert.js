@@ -89,7 +89,18 @@ function saveState(state) {
 }
 
 function unwrapMessage(content) {
-  return content?.ephemeralMessage?.message || content?.viewOnceMessage?.message || content?.viewOnceMessageV2?.message || content || null
+  let current = content || null
+  // WhatsApp may wrap an image or reply more than once. Walk all known
+  // wrappers so replies and captions behave consistently.
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    const nested = current.ephemeralMessage?.message
+      || current.viewOnceMessage?.message
+      || current.viewOnceMessageV2?.message
+      || current.viewOnceMessageV2Extension?.message
+    if (!nested || nested === current) break
+    current = nested
+  }
+  return current
 }
 
 function quotedContent(message) {
@@ -97,6 +108,7 @@ function quotedContent(message) {
   return direct?.extendedTextMessage?.contextInfo?.quotedMessage
     || direct?.imageMessage?.contextInfo?.quotedMessage
     || direct?.videoMessage?.contextInfo?.quotedMessage
+    || direct?.documentMessage?.contextInfo?.quotedMessage
     || null
 }
 
@@ -113,7 +125,9 @@ function captionFromCommand(message, fallback = '') {
   const quoted = unwrapMessage(quotedContent(message))
   const normalize = (value) => String(value || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const directCaption = normalize(direct?.imageMessage?.caption)
-  const usableDirectCaption = /^\.advert(?:\s|$)/i.test(directCaption) ? '' : directCaption
+  // A direct image caption can itself be the command. Do not accidentally
+  // save `.advert set 6h` as the advert text when the image is the content.
+  const usableDirectCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(directCaption.trim()) ? '' : directCaption
   return normalize(fallback || usableDirectCaption || quoted?.imageMessage?.caption)
 }
 
@@ -196,7 +210,7 @@ function advertCommandName(context = {}) {
 }
 
 function parseAdvertCommandText(userMessage, context = {}) {
-  const raw = String(userMessage || '').replace(/\r\n/g, '\n').trim()
+  const raw = String(userMessage || '').replace(/[\u200b\u200c\u200d]/g, '').replace(/\r\n/g, '\n').trim()
   const prefix = configuredCommandPrefix(context)
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const body = raw.replace(new RegExp(`^(?:${escapedPrefix}\\s*)?advert(?=\\s|$)`, 'i'), '').trimStart()

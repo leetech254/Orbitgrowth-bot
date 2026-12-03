@@ -96,6 +96,31 @@ test('bulk image command reads the replied image caption and supports inline cap
   assert.equal(advert.captionFromCommand(wrappedReply), 'Wrapped image caption')
 })
 
+test('image replies work through nested wrappers and command captions with extra spacing', () => {
+  const nestedReply = {
+    message: {
+      ephemeralMessage: { message: {
+        viewOnceMessageV2: { message: {
+          extendedTextMessage: {
+            text: '  .advert   set   all   6h  ',
+            contextInfo: { quotedMessage: {
+              ephemeralMessage: { message: { imageMessage: { caption: 'Nested image caption' } } }
+            } }
+          }
+        } }
+      } }
+    }
+  }
+  assert.equal(advert.mediaFromCommand(nestedReply).type, 'image')
+  assert.equal(advert.captionFromCommand(nestedReply), 'Nested image caption')
+
+  const directCommandImage = {
+    message: { imageMessage: { caption: '  .advert   set   6h  ' } }
+  }
+  assert.equal(advert.mediaFromCommand(directCommandImage).type, 'image')
+  assert.equal(advert.captionFromCommand(directCommandImage), '')
+})
+
 test('owner DM bulk edit updates selected groups and preserves each enabled state', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

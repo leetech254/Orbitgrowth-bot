@@ -37,7 +37,15 @@ function isOwner(sock, message) {
   return sender && (sender === configured || sender.endsWith(configured) || configured.endsWith(sender))
 }
 function textOf(message) {
-  const content = message?.message || {}
+  let content = message?.message || {}
+  for (let depth = 0; depth < 5 && content; depth += 1) {
+    const nested = content.ephemeralMessage?.message
+      || content.viewOnceMessage?.message
+      || content.viewOnceMessageV2?.message
+      || content.viewOnceMessageV2Extension?.message
+    if (!nested || nested === content) break
+    content = nested
+  }
   return String(content.conversation || content.extendedTextMessage?.text || content.imageMessage?.caption || content.videoMessage?.caption || '')
 }
 function remember(messageId) {
