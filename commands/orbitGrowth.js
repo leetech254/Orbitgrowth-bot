@@ -11,8 +11,10 @@ const PENDING_LOOKUP_TTL_MS = 10 * 60 * 1000
 const REPLY_DEDUP_TTL_MS = 5 * 60 * 1000
 const CUSTOMER_DUPLICATE_TTL_MS = 30 * 1000
 const CUSTOMER_SUPPORT_TICKET_TTL_MS = 24 * 60 * 60 * 1000
-const TYPING_MIN_MS = 350
-const TYPING_MAX_MS = 1400
+const TYPING_BASE_MS = 220
+const TYPING_PER_CHAR_MS = 3
+const TYPING_MIN_MS = 300
+const TYPING_MAX_MS = 1000
 const pendingCustomerLookups = new Map()
 const recentCustomerReplies = new Map()
 const recentCustomerSends = new WeakMap()
@@ -500,7 +502,7 @@ async function sendCustomerMessage(sock, chatId, message, text, dedupeText = tex
   if (typeof sock?.sendPresenceUpdate === 'function') {
     try {
       await sock.sendPresenceUpdate('composing', chatId)
-      const typingMs = Math.min(TYPING_MAX_MS, Math.max(TYPING_MIN_MS, Math.round(String(text || '').length * 5)))
+      const typingMs = Math.min(TYPING_MAX_MS, Math.max(TYPING_MIN_MS, TYPING_BASE_MS + Math.round(String(text || '').length * TYPING_PER_CHAR_MS)))
       await wait(typingMs)
     } catch (_) {}
     try { await sock.sendPresenceUpdate('paused', chatId) } catch (_) {}
