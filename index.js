@@ -4,7 +4,7 @@ require('dotenv').config()
 const fs = require('node:fs')
 const path = require('node:path')
 const pino = require('pino')
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys')
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys')
 const { resolveAuthDir } = require('./lib/storagePaths')
 const { createPairingServer } = require('./lib/pairingServer')
 const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler } = require('./commands/advert')
@@ -24,6 +24,7 @@ let activeSocket = null
 let starting = false
 let pairingServer = null
 let startupLogged = false
+let waWebVersion = null
 
 function readChannelState() { try { return JSON.parse(fs.readFileSync(channelStatePath, 'utf8')) } catch (_) { return { accounts: {} } } }
 function saveChannelState(state) {
@@ -45,6 +46,20 @@ function savePairingSettings(settings) {
   fs.renameSync(temporary, pairingSettingsPath)
 }
 function delay(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)) }
+function parseWaWebVersion(value) {
+  const parts = String(value || '').trim().split(/[.,\s-]+/).filter(Boolean).map(Number)
+  return parts.length === 3 && parts.every(Number.isInteger) ? parts : null
+}
+async function resolveWaWebVersion() {
+  if (waWebVersion) return waWebVersion
+  const configured = String(process.env.WA_WEB_VERSION || '').trim().toLowerCase()
+  if (configured && configured !== 'auto') waWebVersion = parseWaWebVersion(configured)
+  if (!waWebVersion) {
+    try { waWebVersion = (await fetchLatestWaWebVersion()).version } catch (error) { logger.warn({ error: error.message }, 'Live WhatsApp Web version lookup failed; using compatibility fallback') }
+  }
+  if (!waWebVersion) waWebVersion = [2, 3000, 1033893291]
+  return waWebVersion
+}
 function disconnectStatus(error) {
   return error?.output?.statusCode || error?.statusCode || error?.data?.statusCode || error?.data?.attrs?.code || error?.cause?.output?.statusCode || error?.cause?.statusCode || 0
 }
@@ -54,7 +69,8 @@ function disconnectMessage(error, status) {
   if (status === DisconnectReason.loggedOut) return 'WhatsApp logged out this device.'
   if (status === DisconnectReason.badSession) return 'WhatsApp rejected the saved session.'
   if (status === DisconnectReason.multideviceMismatch) return 'WhatsApp reported a device/session mismatch.'
-  if (status === 405) return 'WhatsApp rejected the WebSocket connection.'
+  if (status === 405) return 'WhatsApp Web compatibility handshake failed before pairing.'
+  if (status === 428) return 'WhatsApp pairing handshake is restarting.'
   return message || 'WhatsApp connection closed.'
 }
 async function waitForPairingSocket(timeoutMs = 20000) {
@@ -183,9 +199,11 @@ async function start() {
   runtime.error = ''
   if (pairingServer) pairingServer.setQr('')
   if (!startupLogged) { logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection'); startupLogged = true }
+  const version = await resolveWaWebVersion()
   const sock = makeWASocket({
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) },
     logger: whatsappLogger,
+    version,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
     markOnlineOnConnect: true,
     syncFullHistory: false,
