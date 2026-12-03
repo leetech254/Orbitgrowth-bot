@@ -3,7 +3,17 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { test } = require('node:test')
-const { SETTINGS_PATH, parseControlCommand, menuText, readSettings, saveSettings } = require('../lib/botControl')
+const { SETTINGS_PATH, parseControlCommand, menuText, readSettings, saveSettings, handleBotControlCommand } = require('../lib/botControl')
+
+function fakeSocket() {
+  const sent = []
+  return {
+    sent,
+    async sendMessage(chatId, payload) {
+      sent.push({ chatId, payload })
+    }
+  }
+}
 
 test('control commands accept prefixed and prefixless menu actions', () => {
   assert.deepEqual(parseControlCommand('.menu', '.'), { action: 'menu', rest: '' })
@@ -27,6 +37,28 @@ test('owner menu keeps prefixes only on owner controls', () => {
   assert.match(output, /• order <ID>/)
   assert.match(output, /\.settings/)
   assert.match(output, /\.update/)
+})
+
+test('menu command is owner-only while customer help remains available', async () => {
+  const customerSock = fakeSocket()
+  const handledCustomer = await handleBotControlCommand(customerSock, 'customer@s.whatsapp.net', null, 'menu', {
+    prefix: '.',
+    isOwnerOrSudoCheck: false
+  })
+  assert.equal(handledCustomer, true)
+  assert.match(customerSock.sent[0].payload.text, /control menu is available to the bot owner or sudo/i)
+  assert.match(customerSock.sent[0].payload.text, /help for customer support options/i)
+
+  const ownerSock = fakeSocket()
+  const handledOwner = await handleBotControlCommand(ownerSock, 'owner@s.whatsapp.net', null, '.menu', {
+    prefix: '.',
+    isOwnerOrSudoCheck: true,
+    connected: true,
+    runtime: {}
+  })
+  assert.equal(handledOwner, true)
+  assert.match(ownerSock.sent[0].payload.text, /ORBIT GROWTH BOT/)
+  assert.match(ownerSock.sent[0].payload.text, /\.settings/)
 })
 
 test('menu settings persist atomically and reject unsupported styles', () => {
