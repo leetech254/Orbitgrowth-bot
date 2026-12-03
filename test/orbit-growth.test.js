@@ -82,7 +82,9 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('My cancellation failed'), { topic: 'support_followup', question: 'My cancellation failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('My refund failed'), { topic: 'support_followup', question: 'My refund failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('hbdbsbdsbbsbs'), { topic: 'unclear' })
-  for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'sawubona', 'sanibonani', 'how far', 'big up', 'sharp sharp', 'eish']) {
+  assert.deepEqual(orbit.parseCustomerQuestion('idk'), { topic: 'unclear' })
+  assert.deepEqual(orbit.parseCustomerQuestion('???'), { topic: 'unclear' })
+  for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'helo', 'holla', 'hiee', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'mornin', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'salam', 'salaam', 'asalamualaikum', 'sawubona', 'sanibonani', 'hey there', 'yo there', 'how far', 'big up', 'sharp sharp', 'eish']) {
     assert.deepEqual(orbit.parseCustomerQuestion(greeting), { topic: 'welcome' })
   }
   for (const acknowledgement of ['ok', 'okay', 'got it', 'understood', 'noted', 'sure', 'yes', 'yep', 'alright', 'sounds good', 'no worries']) {

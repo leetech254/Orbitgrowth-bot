@@ -266,13 +266,14 @@ function normalizeLookupResult(data) {
 }
 
 function parseCustomerQuestion(value) {
-  const text = String(value || '').trim().replace(/[?!.]+$/g, '').replace(/\s+/g, ' ')
-  if (!text) return null
+  const rawText = String(value || '').trim().replace(/\s+/g, ' ')
+  const text = rawText.replace(/[?!.]+$/g, '')
+  if (!text) return rawText ? { topic: 'unclear' } : null
   const orderId = text.match(/\b(?:order\s*(?:id|number|no\.?)[\s:#-]*)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || text.match(/\b(?:where is my order|my order is|status of my order)\s+#?([a-z0-9][a-z0-9_-]{2,})$/i)?.[1]
     || text.match(/\border\s+#?(?!status\b|is\b|was\b|has\b|been\b|not\b|delivered\b|received\b|failed\b|cancelled?\b|completed?\b|fulfilled?\b|filled\b)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || null
-  if (/^(?:hello|hi+|hallo|hey+|hiya|heyyo|yo+|yoh|oyaa|oya|sup|wassup|what(?:'s| is) up|howdy|good morning|good afternoon|good evening|good day|morning|afternoon|evening|habari|mambo|mambo vipi|sasa|sasa hivi|niaje|uko aje|vipi|jambo|salama|sawubona|sanibonani|how far|big up|sharp sharp|eish|help|faq|start)[!,.\s]*$/i.test(text) || /^(?:hello|hi+|hey+)[!,.\s]+(?:what can (?:you|we) help (?:me|you) with(?: today)?|what can you do|how can you help)\??$/i.test(text)) return { topic: 'welcome' }
+  if (/^(?:hello|helo|hi+|hallo|holla|hie+|hey+|hiya|heyyo|yo+|yoh|oyaa|oya|sup|wassup|what(?:'s| is) up|howdy|good morning|good afternoon|good evening|good day|morning|mornin|afternoon|evening|habari|mambo|mambo vipi|sasa|sasa hivi|niaje|uko aje|vipi|jambo|salama|salam|salaam|asalamualaikum|sawubona|sanibonani|how far|big up|sharp sharp|eish|hey there|yo there|help|faq|start)[!,.\s]*$/i.test(text) || /^(?:hello|helo|hi+|hey+)[!,.\s]+(?:what can (?:you|we) help (?:me|you) with(?: today)?|what can you do|how can you help)\??$/i.test(text)) return { topic: 'welcome' }
   if (/^(?:what can you do|what do you do|how can you help)\??$/i.test(text) || /\b(?:what can you do|what do you do|how can you help|show|list|all|available)\b.*\b(?:features?|options?|services?|capabilities?|help|customer|support)\b|\b(?:features?|capabilities?|customer options?|available services?)\b/i.test(text)) return { topic: 'features' }
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text) && !/\b(?:failed|failure|problem|issue|not working|unable|cannot|can't)\b/i.test(text)) return { topic: 'cancellation', orderId }
@@ -296,6 +297,7 @@ function parseCustomerQuestion(value) {
   if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services)\b/i.test(text)) return { topic: 'about' }
   const compact = text.replace(/[^a-z]/gi, '')
   const vowels = (compact.match(/[aeiou]/gi) || []).length
+  if (/^[!?.,~_\-…]+$/.test(text) || /^[a-z]{1,3}$/i.test(text)) return { topic: 'unclear' }
   if (!/[\s@]/.test(text) && compact.length >= 8 && vowels / compact.length < 0.2) return { topic: 'unclear' }
   return null
 }
