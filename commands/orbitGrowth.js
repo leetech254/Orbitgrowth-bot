@@ -74,7 +74,7 @@ function parseCommand(userMessage, context = {}) {
   if (question) {
     if (question.topic === 'order_status' && question.orderId) return { action: 'order', rest: question.orderId }
     if (question.topic === 'support_followup') return { action: 'escalate', rest: question.question }
-    return { action: 'faq', rest: question.topic }
+    return { action: 'faq', rest: question.topic, detail: question }
   }
   const remainder = raw.replace(new RegExp(`^(?:${escapedPrefix}\\s*)?orbit(?=\\s|$)`, 'i'), '').trimStart()
   const match = remainder.match(/^(\S+)(?:\s+([\s\S]*))?$/)
@@ -222,16 +222,17 @@ function parseCustomerQuestion(value) {
   if (!text) return null
   const orderId = text.match(/\b(?:order\s*(?:id|number|no\.?)[\s:#-]*)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || text.match(/\b(?:where is my order|my order is|status of my order)\s+#?([a-z0-9][a-z0-9_-]{2,})$/i)?.[1]
+    || text.match(/\border\s+#?(?!status\b|is\b|was\b|has\b|been\b|not\b|delivered\b|received\b|failed\b|cancelled?\b|completed?\b|fulfilled?\b|filled\b)([a-z0-9][a-z0-9_-]{2,})\b/i)?.[1]
     || null
   if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/^(?:what can you do|what do you do|how can you help)\??$/i.test(text) || /\b(?:what can you do|what do you do|how can you help|show|list|all|available)\b.*\b(?:features?|options?|services?|capabilities?|help|customer|support)\b|\b(?:features?|capabilities?|customer options?|available services?)\b/i.test(text)) return { topic: 'features' }
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
-  if (text.length > 90 || /\b(?:why|problem|issue|failed|failure|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text)) {
+  if (text.length > 90 || /\b(?:why|problem|issue|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text) || /\bpayment\b.*\b(?:failed|failure)\b/i.test(text)) {
     return { topic: 'support_followup', question: text }
   }
-  if (/\b(?:deliver(?:y|ed)|shipping|tracking|track|parcel|package|order status|order update|order completed|completion|where is my order|my order is|how long)\b/i.test(text)) return { topic: 'order_status', orderId }
+  if (/\b(?:deliver(?:y|ed)|not delivered|not received|haven't received|shipping|tracking|track|parcel|package|order status|order update|order completed|completion|complete|fulfilled|fulfil?led|filled|cancelled|canceled|failed|failure|where is my order|my order is|how long)\b/i.test(text)) return { topic: 'order_status', orderId }
   if (/\b(?:payment|pay|paid|top[ -]?up|m[ -]?pesa|paystack|wallet|deposit|balance)\b/i.test(text)) return { topic: 'payment' }
   if (/\b(?:refund|refunds|return|returns)\b/i.test(text)) return { topic: 'refund' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text)) return { topic: 'cancellation', orderId }
@@ -267,7 +268,7 @@ function parsePendingCustomerInput(chatId, value) {
   return null
 }
 
-function faqResponse(topic) {
+function faqResponse(topic, detail = '') {
   switch (topic) {
     case 'features':
       return {
@@ -280,9 +281,17 @@ function faqResponse(topic) {
         pendingType: 'orderId'
       }
     case 'order_status':
+      {
+        const wording = String(detail || '').toLowerCase()
+        let text = 'I can check the latest order status and provider update. Please reply with your order ID so I can verify the current result privately.'
+        if (/not delivered|not received|haven.?t received/.test(wording)) text = 'I can verify whether the order is still processing, dispatched, delivered, or delayed. Please reply with your order ID. If the provider marks it delivered but you have not received it, Orbit Growth Support will review the delivery issue.'
+        else if (/cancelled|canceled/.test(wording)) text = 'I can verify whether the order was cancelled by the provider, rejected, or is still being processed. Please reply with your order ID so I can check the latest status and next step.'
+        else if (/failed|failure/.test(wording)) text = 'I can check whether the order failed, was rejected, or has a recoverable provider error. Please reply with your order ID so the latest result can be verified privately.'
+        else if (/fulfilled|fulfil?led|filled|completed|delivered/.test(wording)) text = 'I can verify whether the order was completed, fulfilled, or delivered and show the latest provider update. Please reply with your order ID.'
       return {
-        text: 'I can check the latest order status and any provider update available. Please reply with your order ID. To check all orders instead, reply `all`; I will then ask for the email used at checkout.',
+        text: `${text} To check all orders instead, reply \`all\`; I will then ask for the email used at checkout.`,
         pendingType: 'orderId'
+      }
       }
     case 'find_order_id':
       return {
@@ -435,7 +444,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
 
   if (action === 'faq') {
     if (!settings.isEnabled()) return sendCustomer(sock, chatId, message, '🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
-    const answer = faqResponse(rest.toLowerCase())
+    const answer = faqResponse(rest.toLowerCase(), parsed.detail?.question || '')
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
