@@ -178,6 +178,29 @@ test('owner DM can inspect and immediately broadcast to enabled groups', async (
   }
 })
 
+test('concurrent broadcasts never repeat an enabled group', async () => {
+  const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
+  try {
+    fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    advert.saveState({ version: 1, groups: {
+      '111@g.us': { enabled: true, intervalMs: 3600000, message: 'One', nextAt: Date.now() },
+      '222@g.us': { enabled: true, intervalMs: 3600000, message: 'Two', nextAt: Date.now() }
+    } })
+    const sock = mockSocket()
+    const dm = { key: { remoteJid: '254700000000@s.whatsapp.net' }, message: { conversation: '.advert now' } }
+    const context = { isOwnerOrSudoCheck: true, isGroup: false }
+    await Promise.all([
+      advert.advertCommand(sock, dm.key.remoteJid, dm, '.advert now', context),
+      advert.advertCommand(sock, dm.key.remoteJid, dm, '.advert now', context)
+    ])
+    const deliveries = sock.sent.filter((entry) => /Powered by LEE TECH/.test(entry.payload.text))
+    assert.deepEqual(deliveries.map((entry) => entry.chatId).sort(), ['111@g.us', '222@g.us'])
+  } finally {
+    if (original === null) fs.rmSync(advert.SETTINGS_PATH, { force: true })
+    else fs.writeFileSync(advert.SETTINGS_PATH, original)
+  }
+})
+
 test('scheduled advert preserves spaces and appends only the LEE TECH footer', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

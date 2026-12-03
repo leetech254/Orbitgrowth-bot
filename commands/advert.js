@@ -273,10 +273,20 @@ function applyAdvertPrefix(value) {
   return String(value || '').replace(/\.advert\b/gi, advertCommandName())
 }
 
+function uniqueGroupEntries(entries) {
+  const seen = new Set()
+  return entries.filter(([groupId]) => {
+    const normalized = normalizeGroupJid(groupId)
+    if (!normalized || seen.has(normalized)) return false
+    seen.add(normalized)
+    return true
+  }).map(([groupId, config]) => [normalizeGroupJid(groupId), config])
+}
+
 function enabledGroups(state) {
-  return Object.entries(state.groups).filter(([groupId, config]) => (
+  return uniqueGroupEntries(Object.entries(state.groups || {}).filter(([groupId, config]) => (
     groupId.endsWith('@g.us') && config?.enabled === true && (config.message || config.media) && config.intervalMs
-  ))
+  )))
 }
 
 async function sendEnabledAdverts(sock) {
@@ -414,7 +424,7 @@ function groupActionButtons(targets) {
 async function resolveAdvertTargets(sock, targetSpec) {
   const groups = await fetchParticipatingGroups(sock)
   const raw = String(targetSpec || '').trim()
-  if (raw.toLowerCase() === 'all') return groups
+  if (raw.toLowerCase() === 'all') return [...new Map(groups.map((group) => [normalizeGroupJid(group.jid), { ...group, jid: normalizeGroupJid(group.jid) }])).values()]
   const tokens = raw.split(',').map((value) => value.trim()).filter(Boolean)
   const targets = []
   for (const token of tokens) {
@@ -424,7 +434,7 @@ async function resolveAdvertTargets(sock, targetSpec) {
     if (!match) throw new Error(`No participating group matches "${token}". Use .advert groups first.`)
     if (!targets.some((group) => group.jid === match.jid)) targets.push(match)
   }
-  return targets
+  return [...new Map(targets.map((group) => [normalizeGroupJid(group.jid), { ...group, jid: normalizeGroupJid(group.jid) }])).values()]
 }
 
 function channelActionButtons() {
