@@ -133,19 +133,26 @@ function isSelfMessage(sock, message) {
     .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
     .some(number => number && (number === account || number.endsWith(account) || account.endsWith(number)))
 }
+function linkedIdentityNumbers(sock) {
+  return [sock?.user?.id, sock?.user?.jid, sock?.user?.lid, process.env.OWNER_NUMBER]
+    .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
+    .filter(Boolean)
+}
 function isOwner(sock, message) {
   if (message?.key?.fromMe) return true
-  const configured = normalizeNumber(process.env.OWNER_NUMBER)
-  if (!configured) return false
+  const identities = linkedIdentityNumbers(sock)
+  if (!identities.length) return false
   const sender = normalizeNumber(message?.key?.participant || message?.key?.remoteJid)
-  return sender && (sender === configured || sender.endsWith(configured) || configured.endsWith(sender))
+  return sender && identities.some(identity => sender === identity || sender.endsWith(identity) || identity.endsWith(sender))
 }
-function ownerChatId() {
+function ownerChatId(sock) {
   const owner = normalizeNumber(process.env.OWNER_NUMBER)
-  return owner ? `${owner}@s.whatsapp.net` : ''
+  if (owner) return `${owner}@s.whatsapp.net`
+  const linkedJid = sock?.user?.id || sock?.user?.jid || ''
+  return String(linkedJid || '').replace(/:\d+(?=@)/, '')
 }
 async function sendConnectionNotice(sock, text) {
-  const chatId = ownerChatId()
+  const chatId = ownerChatId(sock)
   if (!chatId || !sock?.sendMessage) return
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
@@ -158,8 +165,8 @@ async function sendConnectionNotice(sock, text) {
   }
   return false
 }
-function restartNoticeText() {
-  const owner = normalizeNumber(process.env.OWNER_NUMBER)
+function restartNoticeText(sock) {
+  const owner = normalizeNumber(process.env.OWNER_NUMBER) || linkedIdentityNumbers(sock)[0]
   const prefix = configuredCommandPrefix()
   return [
     '✅ *Orbit Growth bot restarted successfully*',
@@ -299,7 +306,7 @@ async function start() {
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
       if (!connectedNoticeSent) {
-        connectedNoticeSent = await sendConnectionNotice(sock, restartNoticeText())
+        connectedNoticeSent = await sendConnectionNotice(sock, restartNoticeText(sock))
       }
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)

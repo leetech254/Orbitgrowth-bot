@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory } = require('../index')
+const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory } = require('../index')
 
 test('runtime prefix supports custom values and none', () => {
   const previousCommandPrefix = process.env.COMMAND_PREFIX
@@ -62,6 +62,19 @@ test('restart notice reports owner, prefix, connection, and response readiness',
     else process.env.OWNER_NUMBER = previousOwner
     if (previousPrefix === undefined) delete process.env.COMMAND_PREFIX
     else process.env.COMMAND_PREFIX = previousPrefix
+  }
+})
+
+test('owner identity is detected automatically from the linked WhatsApp device', () => {
+  const previousOwner = process.env.OWNER_NUMBER
+  try {
+    delete process.env.OWNER_NUMBER
+    const sock = { user: { id: '254700000000:1@s.whatsapp.net', lid: '123456789@lid' } }
+    assert.equal(isOwner(sock, { key: { remoteJid: '254700000000@s.whatsapp.net' } }), true)
+    assert.match(restartNoticeText(sock), /\+254700000000/)
+  } finally {
+    if (previousOwner === undefined) delete process.env.OWNER_NUMBER
+    else process.env.OWNER_NUMBER = previousOwner
   }
 })
 
