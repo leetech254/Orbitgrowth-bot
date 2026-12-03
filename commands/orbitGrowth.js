@@ -267,7 +267,7 @@ function parseCustomerQuestion(value) {
   if (/^(?:hi|hello|hey|good morning|good afternoon|good evening|help|faq|start)\b/i.test(text)) return { topic: 'welcome' }
   if (/^(?:what can you do|what do you do|how can you help)\??$/i.test(text) || /\b(?:what can you do|what do you do|how can you help|show|list|all|available)\b.*\b(?:features?|options?|services?|capabilities?|help|customer|support)\b|\b(?:features?|capabilities?|customer options?|available services?)\b/i.test(text)) return { topic: 'features' }
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
-  if (/^(?:thanks?|thank you|many thanks|much appreciated|appreciate it|that(?:'s| is) helpful|that helps)(?:\s+(?:so much|a lot|very much|for your help|for the help|for checking|again))?[!.]*$/i.test(text)) return { topic: 'thanks' }
+  if (/^(?:thanks?|thank\s+(?:you|u)|thx|thnx|ty|tysm|many thanks|much appreciated|much obliged|(?:i\s+)?appreciate(?: it| your help)|i(?:['’]m| am) grateful|grateful|you(?:['’]re| are) (?:a lifesaver|the best)|that(?:'s| is) helpful|that helps|cheers)(?:\s*(?:,|!|-)?\s*(?:so much|a lot|a bunch|heaps|very much|for your help|for the help|for checking|for explaining|for sorting that out|again|kindly))?[!.]*$/i.test(text)) return { topic: 'thanks' }
   if (/\b(?:password|passcode|one[- ]time code|otp|recovery code)\b/i.test(text)) return { topic: 'security' }
   if (/\b(?:order\s*(?:id|number|no\.?))\b/i.test(text) && /\b(?:find|where|locate|check|what)\b/i.test(text)) return { topic: 'find_order_id' }
   if (text.length > 90 || /\b(?:why|problem|issue|not working|wrong|missing|charged|complaint|urgent|cannot|can't|unable|dispute|scam|fraud)\b/i.test(text) || /\bpayment\b.*\b(?:failed|failure)\b/i.test(text)) {
