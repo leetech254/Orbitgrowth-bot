@@ -101,6 +101,12 @@ function parseCommand(userMessage, context = {}) {
   }
   const prefixless = parsePrefixlessRequest(raw)
   if (prefixless) return prefixless
+  // A customer commonly pastes the ID by itself after seeing it in an
+  // order confirmation. Require a digit or separator so ordinary words do
+  // not become accidental order lookups.
+  if (/^#?(?=[a-z0-9_-]{3,}$)(?=.*(?:\d|[-_]))[a-z0-9][a-z0-9_-]*$/i.test(raw)) {
+    return { action: 'order', rest: raw.replace(/^#/, '') }
+  }
   const question = parseCustomerQuestion(raw)
   if (question) {
     if (question.topic === 'order_status' && question.orderId) return { action: 'order', rest: question.orderId }
@@ -291,7 +297,7 @@ function parsePendingCustomerInput(chatId, value) {
   }
   const text = String(value || '').trim()
   if (!text) return null
-  if (/^(?:all|all\s+orders?|orders?)$/i.test(text)) return { action: 'orders', rest: '' }
+  if (/^(?:all|all\s+orders?|orders)$/i.test(text)) return { action: 'orders', rest: '' }
   const email = text.match(/^(?:all\s+orders?\s+)?([^\s@]+@[^\s@]+\.[^\s@]+)$/i)?.[1]
   if (email && pending.type === 'email') return { action: 'orders', rest: email }
   const orderId = text.match(/^(?:(?:my\s+)?order\s*(?:(?:id|number|no\.?)\s*[:#-]?\s*)?|#)?([a-z0-9][a-z0-9_-]{1,})$/i)?.[1]
@@ -471,7 +477,11 @@ function customerReplyText(chatId, topic, text, repeatText) {
 
 async function orbitGrowthCommand(sock, chatId, message, userMessage, context = {}) {
   const command = commandName(context)
-  const parsed = parseCommand(userMessage, context)
+  let parsed = parseCommand(userMessage, context)
+  // Continue the last private lookup when the customer replies with the
+  // requested ID or checkout email instead of repeating a command.
+  const pendingInput = parsePendingCustomerInput(chatId, userMessage)
+  if (pendingInput) parsed = pendingInput
   const action = parsed.action
   const rest = String(parsed.rest || '').trim()
   const isGroup = context.isGroup === true || String(chatId).endsWith('@g.us')

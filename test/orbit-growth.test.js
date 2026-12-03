@@ -53,6 +53,8 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCommand('all', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('All orders', { prefix: '!' }), { action: 'orders', rest: '' })
   assert.deepEqual(orbit.parseCommand('where is my order 24', { prefix: '!' }), { action: 'order', rest: '24' })
+  assert.deepEqual(orbit.parseCommand('OG-12345', { prefix: '!' }), { action: 'order', rest: 'OG-12345' })
+  assert.deepEqual(orbit.parseCommand('#OG-12345', { prefix: '!' }), { action: 'order', rest: 'OG-12345' })
   assert.deepEqual(orbit.parseCommand('My order OG-CAN was canceled', { prefix: '!' }), { action: 'order', rest: 'OG-CAN' })
   assert.deepEqual(orbit.parseCommand('Order OG-DEL was delivered', { prefix: '!' }), { action: 'order', rest: 'OG-DEL' })
   assert.deepEqual(orbit.parseCommand('where is my order', { prefix: '!' }), { action: 'order', rest: '' })
@@ -345,6 +347,37 @@ test('order lookup is refused in groups without calling Orbit Growth', async () 
   } finally {
     global.fetch = originalFetch
   }
+})
+
+test('customer can continue a pending lookup by replying with a bare order ID or checkout email', async () => {
+  await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key' }, async () => {
+    const originalFetch = global.fetch
+    const requests = []
+    global.fetch = async (url, options) => {
+      requests.push(JSON.parse(options.body))
+      return fakeResponse({ order: { orderId: 'OG-991', status: 'Processing' } })
+    }
+    const jid = '254700000001@s.whatsapp.net'
+    const message = { key: { remoteJid: jid }, message: { conversation: 'track my order' } }
+    try {
+      const prompt = fakeSocket()
+      await orbit.orbitGrowthCommand(prompt, jid, message, 'track my order', { isGroup: false, prefix: '!' })
+      const byId = fakeSocket()
+      await orbit.orbitGrowthCommand(byId, jid, message, 'OG-991', { isGroup: false, prefix: '!' })
+      assert.deepEqual(requests[0], { orderId: 'OG-991' })
+      assert.match(byId.sent.at(-1).payload.text, /ORDER UPDATE/)
+
+      const allPrompt = fakeSocket()
+      await orbit.orbitGrowthCommand(allPrompt, jid, message, 'all orders', { isGroup: false, prefix: '!' })
+      const byEmail = fakeSocket()
+      await orbit.orbitGrowthCommand(byEmail, jid, message, 'lee@example.com', { isGroup: false, prefix: '!' })
+      assert.deepEqual(requests[1], { customerEmail: 'lee@example.com' })
+      assert.match(byEmail.sent.at(-1).payload.text, /ORDER UPDATE/)
+    } finally {
+      global.fetch = originalFetch
+      orbit.clearPendingCustomerLookup(jid)
+    }
+  })
 })
 
 test('support reply is owner/sudo only and posts ticketId plus the full message', async () => {
