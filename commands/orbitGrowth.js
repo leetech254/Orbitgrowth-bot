@@ -10,12 +10,15 @@ const MAX_REPLY_LENGTH = 2000
 const PENDING_LOOKUP_TTL_MS = 10 * 60 * 1000
 const REPLY_DEDUP_TTL_MS = 5 * 60 * 1000
 const CUSTOMER_DUPLICATE_TTL_MS = 30 * 1000
+const CUSTOMER_SUPPORT_TICKET_TTL_MS = 24 * 60 * 60 * 1000
 const TYPING_MIN_MS = 350
 const TYPING_MAX_MS = 1400
 const pendingCustomerLookups = new Map()
 const recentCustomerReplies = new Map()
 const recentCustomerSends = new WeakMap()
+const customerIntroShown = new WeakMap()
 const recentCustomerEscalations = new Map()
+const customerSupportTickets = new Map()
 const orderLookupQueue = []
 let activeOrderLookups = 0
 
@@ -104,7 +107,7 @@ function parseCommand(userMessage, context = {}) {
   // A customer commonly pastes the ID by itself after seeing it in an
   // order confirmation. Require a digit or separator so ordinary words do
   // not become accidental order lookups.
-  if (/^#?(?=[a-z0-9_-]{3,}$)(?=.*(?:\d|[-_]))[a-z0-9][a-z0-9_-]*$/i.test(raw)) {
+  if (/^#?(?=[a-z0-9_-]{2,}$)(?=.*(?:\d|[-_]))[a-z0-9][a-z0-9_-]*$/i.test(raw)) {
     return { action: 'order', rest: raw.replace(/^#/, '') }
   }
   const question = parseCustomerQuestion(raw)
@@ -387,8 +390,8 @@ function customerTextKey(chatId, text) {
   return `${String(chatId)}:${String(text || '').replace(/\s+/g, ' ').trim().toLowerCase()}`
 }
 
-async function sendCustomerMessage(sock, chatId, message, text) {
-  const key = customerTextKey(chatId, text)
+async function sendCustomerMessage(sock, chatId, message, text, dedupeText = text) {
+  const key = customerTextKey(chatId, dedupeText)
   const now = Date.now()
   const history = recentCustomerSends.get(sock) || new Map()
   recentCustomerSends.set(sock, history)
@@ -410,7 +413,12 @@ async function sendCustomerMessage(sock, chatId, message, text) {
   return send(sock, chatId, message, text)
 }
 
-function customerSupportMessage(text) {
+function customerSupportMessage(sock, chatId, text) {
+  const shown = customerIntroShown.get(sock) || new Set()
+  customerIntroShown.set(sock, shown)
+  const key = String(chatId)
+  if (shown.has(key)) return text
+  shown.add(key)
   const lines = ['🙏 Thanks for contacting *Orbit Growth Support*.', '', text]
   const channelUrl = String(CHANNEL_LINKS.find((channel) => /^ORBIT GROWTH\b/i.test(channel.name))?.url || '').trim()
   if (channelUrl) {
@@ -425,7 +433,7 @@ function customerSupportMessage(text) {
 }
 
 async function sendCustomer(sock, chatId, message, text) {
-  return sendCustomerMessage(sock, chatId, message, customerSupportMessage(text))
+  return sendCustomerMessage(sock, chatId, message, customerSupportMessage(sock, chatId, text), text)
 }
 
 function supportReference(chatId) {
@@ -433,8 +441,17 @@ function supportReference(chatId) {
   return `OG-SUPPORT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${suffix}`
 }
 
+function customerSupportTicket(chatId) {
+  const key = String(chatId)
+  const current = customerSupportTickets.get(key)
+  if (current && current.expiresAt > Date.now()) return current
+  const ticket = { reference: supportReference(chatId), messageCount: 0, lastMessage: '', expiresAt: Date.now() + CUSTOMER_SUPPORT_TICKET_TTL_MS }
+  customerSupportTickets.set(key, ticket)
+  return ticket
+}
+
 async function escalateCustomer(sock, chatId, message, question, context = {}) {
-  const reference = supportReference(chatId)
+  const ticket = customerSupportTicket(chatId)
   const excerpt = shorten(question, 900)
   const ownerChatId = String(context.ownerChatId || '').trim()
   const escalationKey = customerTextKey(chatId, excerpt)
@@ -445,23 +462,27 @@ async function escalateCustomer(sock, chatId, message, question, context = {}) {
   }
   const isDuplicateEscalation = previousEscalation && now - previousEscalation < REPLY_DEDUP_TTL_MS
   if (!isDuplicateEscalation) recentCustomerEscalations.set(escalationKey, now)
+  if (!isDuplicateEscalation) {
+    ticket.messageCount += 1
+    ticket.lastMessage = excerpt
+    ticket.expiresAt = now + CUSTOMER_SUPPORT_TICKET_TTL_MS
+  }
   if (!isDuplicateEscalation && ownerChatId && ownerChatId !== String(chatId)) {
     await send(sock, ownerChatId, null, [
       '🆘 *Orbit Growth Support follow-up*',
-      `Reference: *${reference}*`,
+      `Ticket: *${ticket.reference}*`,
+      `Message: *#${ticket.messageCount}*`,
       `Customer: ${String(chatId).replace(/@.*/, '')}`,
       '',
-      excerpt,
+      `New message: ${excerpt}`,
       '',
-      'Reply to the customer directly or use the support workflow to follow up.'
+      'This message was added to the same customer support ticket.'
     ].join('\n'))
   }
-  return sendCustomer(sock, chatId, message, [
-    `I’ve recorded your question for Orbit Growth Support follow-up. Reference: *${reference}*`,
-    'A support team member will review the details and follow up. If this is about an order, please also send the order ID so the team can investigate faster.',
-    '',
-    `Your message: “${excerpt}”`
-  ].join('\n'))
+  const customerText = ticket.messageCount === 1
+    ? [`I’ve created a support ticket for your question. Reference: *${ticket.reference}*`, 'A support team member will review the details and follow up. If this is about an order, please also send the order ID so the team can investigate faster.', '', `Your message: “${excerpt}”`]
+    : [`I’ve added this message to your existing support ticket *${ticket.reference}* (message #${ticket.messageCount}).`, 'The support team will review the full conversation together and follow up with you.', '', `Added message: “${excerpt}”`]
+  return sendCustomer(sock, chatId, message, customerText.join('\n'))
 }
 
 function customerReplyText(chatId, topic, text, repeatText) {
@@ -542,7 +563,9 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
       setPendingCustomerLookup(chatId, 'orderId')
       return sendCustomer(sock, chatId, message, 'Please reply with your Orbit Growth order ID (for example, `OG-12345`). To check all orders instead, reply `all`; I will then ask for the checkout email.')
     }
+    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
     clearPendingCustomerLookup(chatId)
+    await sendCustomer(sock, chatId, message, `🔎 I’m checking order *#${shorten(rest, 80)}* now. I’ll send the latest status shortly.`)
     try {
       const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest)
       const body = isEmail ? { customerEmail: rest } : { orderId: rest }
@@ -568,7 +591,9 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
       setPendingCustomerLookup(chatId, 'email')
       return sendCustomer(sock, chatId, message, 'Please reply with a valid checkout email address to list all orders. You can send one order ID instead.')
     }
+    if (!String(process.env.ORBIT_GROWTH_API_KEY || '').trim()) return sendCustomer(sock, chatId, message, '⚠️ Order lookup is not configured yet. Please contact the bot administrator.')
     clearPendingCustomerLookup(chatId)
+    await sendCustomer(sock, chatId, message, '🔎 I’m checking your orders now. I’ll send the latest status shortly.')
     try {
       const { response, data } = await lookupOrders({ customerEmail: rest })
       if (!response.ok) return sendCustomer(sock, chatId, message, serviceError(response.status))

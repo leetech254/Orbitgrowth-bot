@@ -172,8 +172,31 @@ test('complex and unclassified customer questions are forwarded for support foll
   assert.match(sock.sent[0].payload.text, /Support follow-up/)
   assert.match(sock.sent[0].payload.text, /charged twice/i)
   assert.equal(sock.sent[1].chatId, jid)
-  assert.match(sock.sent[1].payload.text, /recorded your question for Orbit Growth Support follow-up/i)
+  assert.match(sock.sent[1].payload.text, /created a support ticket/i)
   assert.match(sock.sent[1].payload.text, /charged twice/i)
+})
+
+test('support follow-ups from one customer reuse one ticket and show the channel footer once', async () => {
+  const jid = '254700000096@s.whatsapp.net'
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const first = { key: { remoteJid: jid }, message: { conversation: 'Why is my payment missing?' } }
+  const second = { key: { remoteJid: jid }, message: { conversation: 'I was charged twice and the order is still not working.' } }
+  await orbit.orbitGrowthCommand(sock, jid, first, first.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  await orbit.orbitGrowthCommand(sock, jid, second, second.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
+  const ownerMessages = sock.sent.filter(item => item.chatId === ownerJid).map(item => item.payload.text)
+  const customerMessages = sock.sent.filter(item => item.chatId === jid).map(item => item.payload.text)
+  assert.equal(ownerMessages.length, 2)
+  assert.match(ownerMessages[0], /Message: \*#1\*/)
+  assert.match(ownerMessages[1], /Message: \*#2\*/)
+  const firstTicket = ownerMessages[0].match(/Ticket: \*([^*]+)\*/)[1]
+  assert.match(firstTicket, /OG-SUPPORT-/)
+  assert.equal(firstTicket, ownerMessages[1].match(/Ticket: \*([^*]+)\*/)[1])
+  assert.match(customerMessages[0], /Thanks for contacting \*Orbit Growth Support\*/)
+  assert.match(customerMessages[0], /Join our WhatsApp channel/)
+  assert.doesNotMatch(customerMessages[1], /Thanks for contacting \*Orbit Growth Support\*/)
+  assert.doesNotMatch(customerMessages[1], /Join our WhatsApp channel/)
+  assert.match(customerMessages[1], /existing support ticket/i)
 })
 
 test('repeated natural replies become concise instead of repeating the same response', async () => {
@@ -284,9 +307,10 @@ test('customer can privately look up an order by ID and receives a concise, priv
       assert.equal(request.options.method, 'POST')
       assert.equal(request.options.headers['x-orbit-growth-api-key'], 'unit-test-key')
       assert.deepEqual(JSON.parse(request.options.body), { orderId: 'OG-12345' })
-      const text = sock.sent[0].payload.text
-      assert.match(text, /^🙏 Thanks for contacting \*Orbit Growth Support\*\./)
-      assert.match(text, /Join our WhatsApp channel: https:\/\/whatsapp\.com\/channel\/0029VbBu1EgJUM2iVI3tPE0S/)
+      assert.match(sock.sent[0].payload.text, /checking order/i)
+      const text = sock.sent.at(-1).payload.text
+      assert.doesNotMatch(text, /Thanks for contacting \*Orbit Growth Support\*/)
+      assert.doesNotMatch(text, /Join our WhatsApp channel/)
       assert.match(text, /ORDER UPDATE/)
       assert.match(text, /#OG-12345/)
       assert.match(text, /Shipped/)
@@ -313,20 +337,20 @@ test('natural customer order phrases all reach the private lookup flow', async (
       return fakeResponse({ order: { orderId: '24', status: 'Processing' } })
     }
     try {
-      for (const phrase of ['my order 24', 'order 24', 'order #24', 'order number 24', 'check my order 24', 'where is my order 24']) {
+      for (const phrase of ['24', 'my order 24', 'order 24', 'order #24', 'order number 24', 'check my order 24', 'where is my order 24']) {
         const sock = fakeSocket()
         const message = { key: { remoteJid: jid }, message: { conversation: phrase } }
         await orbit.orbitGrowthCommand(sock, jid, message, phrase, { isGroup: false, prefix: '!' })
         assert.match(sock.sent.at(-1).payload.text, /ORDER UPDATE/)
       }
-      assert.equal(requests.length, 6)
+      assert.equal(requests.length, 7)
       for (const request of requests) assert.deepEqual(JSON.parse(request.options.body), { orderId: '24' })
 
       const promptSocket = fakeSocket()
       const promptMessage = { key: { remoteJid: jid }, message: { conversation: 'order' } }
       await orbit.orbitGrowthCommand(promptSocket, jid, promptMessage, 'order', { isGroup: false, prefix: '!' })
       assert.match(promptSocket.sent.at(-1).payload.text, /reply with your Orbit Growth order ID/i)
-      assert.equal(requests.length, 6)
+      assert.equal(requests.length, 7)
     } finally {
       global.fetch = originalFetch
       orbit.clearPendingCustomerLookup(jid)
@@ -440,10 +464,10 @@ test('customer can privately look up all orders by their checkout email', async 
       const message = { key: { remoteJid: jid }, message: { conversation: 'orders lee@example.com' } }
       await orbit.orbitGrowthCommand(sock, jid, message, 'orders lee@example.com', { isGroup: false, prefix: '!' })
       assert.deepEqual(JSON.parse(request.options.body), { customerEmail: 'lee@example.com' })
-      assert.match(sock.sent[0].payload.text, /2 orders/)
-      assert.match(sock.sent[0].payload.text, /#OG-1/)
-      assert.match(sock.sent[0].payload.text, /#OG-2/)
-      assert.doesNotMatch(sock.sent[0].payload.text, /lee@example.com/)
+      assert.match(sock.sent.at(-1).payload.text, /2 orders/)
+      assert.match(sock.sent.at(-1).payload.text, /#OG-1/)
+      assert.match(sock.sent.at(-1).payload.text, /#OG-2/)
+      assert.doesNotMatch(sock.sent.at(-1).payload.text, /lee@example.com/)
     } finally {
       global.fetch = originalFetch
     }
