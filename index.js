@@ -135,7 +135,16 @@ function ownerChatId() {
 async function sendConnectionNotice(sock, text) {
   const chatId = ownerChatId()
   if (!chatId || !sock?.sendMessage) return
-  await sock.sendMessage(chatId, { text }).catch(() => {})
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await sock.sendMessage(chatId, { text })
+      return true
+    } catch (error) {
+      if (attempt < 3) await delay(attempt * 2000)
+      else logger.warn({ chatId, error: error.message || String(error) }, 'WhatsApp owner status notice could not be sent')
+    }
+  }
+  return false
 }
 function restartNoticeText() {
   const owner = normalizeNumber(process.env.OWNER_NUMBER)
@@ -266,8 +275,7 @@ async function start() {
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
       if (!connectedNoticeSent) {
-        connectedNoticeSent = true
-        await sendConnectionNotice(sock, restartNoticeText())
+        connectedNoticeSent = await sendConnectionNotice(sock, restartNoticeText())
       }
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
