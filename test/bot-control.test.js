@@ -17,6 +17,8 @@ function fakeSocket() {
 
 test('control commands accept prefixed and prefixless menu actions', () => {
   assert.deepEqual(parseControlCommand('.menu', '.'), { action: 'menu', rest: '' })
+  assert.deepEqual(parseControlCommand('services', '.'), { action: 'services', rest: '' })
+  assert.deepEqual(parseControlCommand('.help', '.'), { action: 'help', rest: '' })
   assert.deepEqual(parseControlCommand('settings menu minimal', '.'), { action: 'settings', rest: 'menu minimal' })
   assert.deepEqual(parseControlCommand('!!update', '!!'), { action: 'update', rest: '' })
   assert.equal(parseControlCommand('.advert help', '.'), null)
@@ -60,6 +62,21 @@ test('customer menu gives the support welcome while the full menu remains owner-
   assert.equal(handledOwner, true)
   assert.match(ownerSock.sent[0].payload.text, /ORBIT GROWTH BOT/)
   assert.match(ownerSock.sent[0].payload.text, /\.settings/)
+})
+
+test('customer help, start, and services keywords receive tailored welcome messages', async () => {
+  for (const keyword of ['help', 'start', 'services']) {
+    const sock = fakeSocket()
+    const handled = await handleBotControlCommand(sock, 'customer@s.whatsapp.net', null, keyword, {
+      prefix: '.',
+      isOwnerOrSudoCheck: false
+    })
+    assert.equal(handled, true)
+    assert.match(sock.sent[0].payload.text, /Welcome to Orbit Growth Support AI/i)
+    assert.match(sock.sent[0].payload.text, /https:\/\/orbitgrowth\.co\.ke\//)
+    if (keyword === 'services') assert.match(sock.sent[0].payload.text, /social media boosting services/i)
+    else assert.match(sock.sent[0].payload.text, /order status/i)
+  }
 })
 
 test('menu settings persist atomically and reject unsupported styles', () => {
