@@ -117,16 +117,51 @@ test('control center includes organized features and persists pairing mode', asy
 })
 
 test('phone-code pairing delegates while WhatsApp is reconnecting', async () => {
-  const server = createPairingServer({ port: 0, initialMode: 'code', getRuntime: () => ({ connection: 'close', ready: false, connected: false, registered: false }), onMode: async () => {}, requestPairingCode: async () => 'ABCD-1234' })
+  let calls = 0
+  const server = createPairingServer({ port: 0, initialMode: 'code', getRuntime: () => ({ connection: 'close', ready: false, connected: false, registered: false }), onMode: async () => {}, requestPairingCode: async () => { calls += 1; await new Promise(resolve => setTimeout(resolve, 20)); return 'ABCD-1234' } })
   const address = await server.listen()
-  const response = await new Promise((resolve, reject) => {
+  const request = number => new Promise((resolve, reject) => {
     const req = http.request({ port: address.port, path: '/api/pairing/code', method: 'POST', headers: { 'content-type': 'application/json' } }, result => {
-      let body = ''; result.on('data', chunk => { body += chunk }); result.on('end', () => resolve({ status: result.statusCode, body }))
-    }); req.on('error', reject); req.write(JSON.stringify({ number: '254781231617' })); req.end()
+      let body = ''; result.on('data', chunk => { body += chunk }); result.on('end', () => resolve({ status: result.statusCode, body: JSON.parse(body) }))
+    }); req.on('error', reject); req.write(JSON.stringify({ number })); req.end()
   })
   try {
+    const first = request('254781231617')
+    const duplicate = request('254781231617')
+    const different = request('254700000000')
+    const [response, reused, conflict] = await Promise.all([first, duplicate, different])
     assert.equal(response.status, 200)
-    assert.equal(JSON.parse(response.body).code, 'ABCD-1234')
+    assert.equal(response.body.code, 'ABCD-1234')
+    assert.equal(reused.status, 200)
+    assert.equal(reused.body.reused, true)
+    assert.equal(reused.body.code, 'ABCD-1234')
+    assert.equal(conflict.status, 409)
+    assert.match(conflict.body.error, /another number/)
+    assert.equal(calls, 1)
+    const cached = await request('254781231617')
+    assert.equal(cached.status, 200)
+    assert.equal(cached.body.reused, true)
+    assert.equal(calls, 1)
+  } finally { await new Promise(resolve => server.server.close(resolve)) }
+})
+
+test('phone-code timeout clears the active request for a later retry', async () => {
+  let calls = 0
+  const server = createPairingServer({ port: 0, initialMode: 'code', codeRequestTimeoutMs: 10, getRuntime: () => ({ connection: 'close', ready: false, connected: false, registered: false }), onMode: async () => {}, requestPairingCode: async phone => { calls += 1; if (calls === 1) await new Promise(() => {}); return `CODE-${phone.slice(-4)}` } })
+  const address = await server.listen()
+  const request = number => new Promise((resolve, reject) => {
+    const req = http.request({ port: address.port, path: '/api/pairing/code', method: 'POST', headers: { 'content-type': 'application/json' } }, result => {
+      let body = ''; result.on('data', chunk => { body += chunk }); result.on('end', () => resolve({ status: result.statusCode, body: JSON.parse(body) }))
+    }); req.on('error', reject); req.write(JSON.stringify({ number })); req.end()
+  })
+  try {
+    const timedOut = await request('254781231617')
+    assert.equal(timedOut.status, 502)
+    assert.match(timedOut.body.error, /did not respond/)
+    const retry = await request('254781231617')
+    assert.equal(retry.status, 200)
+    assert.equal(retry.body.code, 'CODE-1617')
+    assert.equal(calls, 2)
   } finally { await new Promise(resolve => server.server.close(resolve)) }
 })
 
