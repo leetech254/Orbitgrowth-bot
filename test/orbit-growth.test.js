@@ -120,6 +120,17 @@ test('customer support help is prefixless while owner help shows owner prefixes'
   assert.match(ownerHelp, /• \.orbit reply/)
 })
 
+test('unknown customer messages receive natural prefixless guidance', async () => {
+  const jid = '254700000001@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Can you assist me please?' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, 'Can you assist me please?', { isGroup: false, prefix: '.' })
+  const reply = sock.sent.at(-1).payload.text
+  assert.match(reply, /I can help with your order/i)
+  assert.match(reply, /where is my order/i)
+  assert.doesNotMatch(reply, /\.orbit/)
+})
+
 test('order formatting includes Nairobi order and completion times with a readable status', () => {
   const text = orbit.formatOrder({ order: {
     orderId: 'OG-77',

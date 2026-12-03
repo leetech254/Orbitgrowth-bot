@@ -449,7 +449,8 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     }
   }
 
-  return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${context.isOwnerOrSudoCheck === true ? command : 'help'} for help.`)
+  if (context.isOwnerOrSudoCheck === true) return send(sock, chatId, message, `I didn’t recognize that Orbit Growth command. Send ${command} for help.`)
+  return sendCustomer(sock, chatId, message, 'I can help with your order or common account questions. Ask “where is my order?”, send `order <order ID>`, or ask about delivery, payment, refunds, cancellation, pricing, or account security. You can also send `menu` to see the available customer options.')
 }
 
 module.exports = {
