@@ -131,6 +131,35 @@ test('owner/sudo can toggle Orbit Growth without a prefix and customer lookups p
   }
 })
 
+test('owner can customize persistent greeting-category responses', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-growth-greetings-'))
+  const filePath = path.join(root, 'settings.json')
+  const settings = createOrbitGrowthSettings({ filePath })
+  const ownerJid = '254700000001@s.whatsapp.net'
+  const ownerSock = fakeSocket()
+  const ownerMessage = { key: { remoteJid: ownerJid }, message: { conversation: '.orbit greeting' } }
+  try {
+    await orbit.orbitGrowthCommand(ownerSock, ownerJid, ownerMessage, '.orbit greeting', { isOwnerOrSudoCheck: true, isGroup: false, prefix: '.', settings })
+    assert.match(ownerSock.sent.at(-1).payload.text, /CUSTOMER GREETING RESPONSES/)
+    assert.match(ownerSock.sent.at(-1).payload.text, /acknowledgement/)
+
+    await orbit.orbitGrowthCommand(ownerSock, ownerJid, ownerMessage, '.orbit greeting set thanks | Karibu sana — Orbit Growth Support is happy to help.', { isOwnerOrSudoCheck: true, isGroup: false, prefix: '.', settings })
+    assert.equal(settings.getGreetingResponses().thanks, 'Karibu sana — Orbit Growth Support is happy to help.')
+    assert.equal(createOrbitGrowthSettings({ filePath }).getGreetingResponses().thanks, 'Karibu sana — Orbit Growth Support is happy to help.')
+
+    const customerJid = '254700000002@s.whatsapp.net'
+    const customerSock = fakeSocket()
+    const customerMessage = { key: { remoteJid: customerJid }, message: { conversation: 'Thanks' } }
+    await orbit.orbitGrowthCommand(customerSock, customerJid, customerMessage, 'Thanks', { isGroup: false, prefix: '.', settings })
+    assert.match(customerSock.sent.at(-1).payload.text, /Karibu sana/)
+
+    await orbit.orbitGrowthCommand(ownerSock, ownerJid, ownerMessage, '.orbit greeting reset thanks', { isOwnerOrSudoCheck: true, isGroup: false, prefix: '.', settings })
+    assert.match(settings.getGreetingResponses().thanks, /You’re welcome/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('customer support help is prefixless while owner help shows owner prefixes', async () => {
   const jid = '254700000001@s.whatsapp.net'
   const message = { key: { remoteJid: jid }, message: { conversation: 'help' } }

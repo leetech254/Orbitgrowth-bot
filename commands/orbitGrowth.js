@@ -1,7 +1,7 @@
 'use strict'
 
 const { CHANNEL_LINKS } = require('../lib/channelAutomation')
-const { orbitGrowthSettings } = require('../lib/orbitGrowthSettings')
+const { orbitGrowthSettings, DEFAULT_GREETING_RESPONSES, GREETING_CATEGORIES, normalizeGreetingCategory } = require('../lib/orbitGrowthSettings')
 const DEFAULT_API_URL = 'https://orbitgrowth.leetec.online'
 const ORDERS_LOOKUP_PATH = '/api/integrations/whatsapp/v1/orders/lookup'
 const SUPPORT_REPLY_PATH = '/api/integrations/whatsapp/v1/support/reply'
@@ -101,6 +101,12 @@ function parseCommand(userMessage, context = {}) {
   if (/^(?:all|all\s+orders?|orders)$/i.test(raw)) return { action: 'orders', rest: '' }
   if (new RegExp(`^(?:${escapedPrefix}\\s*)?orbit\\s+(help|start|menu)$`, 'i').test(raw)) {
     return { action: raw.match(/(help|start|menu)$/i)[1].toLowerCase(), rest: '' }
+  }
+  const explicitOrbit = prefix && new RegExp(`^${escapedPrefix}\\s*orbit(?=\\s|$)`, 'i').test(raw)
+  if (explicitOrbit) {
+    const remainder = raw.replace(new RegExp(`^${escapedPrefix}\\s*orbit(?=\\s|$)`, 'i'), '').trimStart()
+    const commandMatch = remainder.match(/^(\S+)(?:\s+([\s\S]*))?$/)
+    return { action: (commandMatch?.[1] || 'help').toLowerCase(), rest: commandMatch?.[2] || '' }
   }
   const prefixless = parsePrefixlessRequest(raw)
   if (prefixless) return prefixless
@@ -390,6 +396,58 @@ function faqResponse(topic, detail = '') {
   }
 }
 
+function greetingResponses(settings) {
+  const configured = typeof settings?.getGreetingResponses === 'function' ? settings.getGreetingResponses() : {}
+  return GREETING_CATEGORIES.reduce((responses, category) => {
+    responses[category] = String(configured?.[category] || DEFAULT_GREETING_RESPONSES[category])
+    return responses
+  }, {})
+}
+
+function greetingSettingsText(settings, command) {
+  const responses = greetingResponses(settings)
+  return [
+    '👋 *CUSTOMER GREETING RESPONSES*',
+    '',
+    `• *welcome* — ${responses.welcome}`,
+    `• *thanks* — ${responses.thanks}`,
+    `• *acknowledgement* — ${responses.acknowledgement}`,
+    '',
+    '*Owner commands*',
+    `• ${command} greeting set welcome | Your welcome message`,
+    `• ${command} greeting set thanks | Your thank-you message`,
+    `• ${command} greeting set acknowledgement | Your acknowledgement message`,
+    `• ${command} greeting reset <category|all>`
+  ].join('\n')
+}
+
+function handleGreetingSettings(settings, rest, command) {
+  const value = String(rest || '').trim()
+  if (!value || /^(?:status|list|show)$/i.test(value)) return greetingSettingsText(settings, command)
+  const setMatch = value.match(/^(?:set|configure)\s+(\S+)\s*\|\s*([\s\S]+)$/i)
+  if (setMatch) {
+    const category = normalizeGreetingCategory(setMatch[1])
+    if (!category) return `❌ Unsupported greeting category. Use: ${GREETING_CATEGORIES.join(', ')}.`
+    try {
+      settings.setGreetingResponse(category, setMatch[2])
+      return `✅ The *${category}* customer response was saved.\n\n${greetingSettingsText(settings, command)}`
+    } catch (error) {
+      return `❌ Could not save that greeting response: ${error.message || error}`
+    }
+  }
+  const resetMatch = value.match(/^reset(?:\s+(\S+))?$/i)
+  if (resetMatch) {
+    const category = resetMatch[1] && resetMatch[1].toLowerCase() !== 'all' ? resetMatch[1] : undefined
+    try {
+      settings.resetGreetingResponses(category)
+      return `✅ Greeting response${category ? ` for *${normalizeGreetingCategory(category) || category}*` : 's'} reset to default.\n\n${greetingSettingsText(settings, command)}`
+    } catch (error) {
+      return `❌ Could not reset that greeting response: ${error.message || error}`
+    }
+  }
+  return `Usage: ${command} greeting [status|set <welcome|thanks|acknowledgement> | message|reset <category|all>]`
+}
+
 async function send(sock, chatId, message, text) {
   return sock.sendMessage(chatId, { text }, { quoted: message }).catch(() => null)
 }
@@ -536,6 +594,11 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     return send(sock, chatId, message, `✅ Orbit Growth customer interactions are now *${nextEnabled ? 'ON' : 'OFF'}*.${nextEnabled ? '\nCustomers can ask FAQs or check orders without a prefix.' : '\nCustomer FAQs and order lookups will be paused; owner/sudo support-ticket replies remain available.'}`)
   }
 
+  if (['greeting', 'greetings', 'welcome'].includes(action)) {
+    if (!context.isOwnerOrSudoCheck) return send(sock, chatId, message, '❌ Greeting response settings are available to the bot owner or sudo only.')
+    return send(sock, chatId, message, handleGreetingSettings(settings, rest, command))
+  }
+
   if (isGroup) {
     return send(sock, chatId, message, '🔒 Orbit Growth order and support tools are available in private chat only. Please message the bot directly.')
   }
@@ -551,7 +614,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
       `• ${ownerCommand('order <order ID>')} — check your order status`,
       `• ${ownerCommand('orders <checkout email>')} — list your orders`,
       '• Ask about payment, delivery, refunds, cancellation, prices, or account security for an automatic FAQ answer',
-      ...(owner ? [`• ${ownerCommand('reply <ticket ID> | <message>')} — send a support reply (owner/sudo only)`, `• ${command} on|off|status — customer support switch`] : []),
+      ...(owner ? [`• ${ownerCommand('reply <ticket ID> | <message>')} — send a support reply (owner/sudo only)`, `• ${command} on|off|status — customer support switch`, `• ${command} greeting — view or customize greeting responses`] : []),
       '',
       'Order lookup is private. Use the order ID from your confirmation message.'
     ].join('\n'))
@@ -560,6 +623,8 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
   if (action === 'faq') {
     if (!settings.isEnabled()) return replyCustomer('🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
     const answer = faqResponse(rest.toLowerCase(), parsed.detail?.question || '')
+    const category = rest.toLowerCase()
+    if (['welcome', 'thanks', 'acknowledgement'].includes(category)) answer.text = greetingResponses(settings)[category]
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
