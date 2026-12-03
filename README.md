@@ -12,6 +12,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Automatically follows and reacts to the Orbit Growth WhatsApp channel and includes the channel link in customer support replies.
 - Persistent Baileys auth session under `AUTH_DIR` (default `./session`). Use a persistent host volume or durable storage on ephemeral hosts.
 - Hosted `/health` and `/pairing` endpoints. The server binds the provider-assigned `PORT` (or `SERVER_PORT` on panel hosts) before WhatsApp authentication starts, so slow pairing or session recovery does not cause a deployment health timeout.
+- The `/pairing` page is a responsive control center with a dashboard, connected-state banner, QR and phone-code pairing, feature menu, live health state, and settings. The selected pairing method is stored in `.pairing-settings.json` inside `AUTH_DIR`.
 
 ## Configuration
 
@@ -25,7 +26,7 @@ PAIRING_MODE=qr
 COMMAND_PREFIX=.
 ```
 
-`OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`. On a hosted deployment, open `/pairing` on the public app URL and choose QR or phone-code pairing; use `/health` for provider checks. Set `PAIRING_MODE=code` to open the page in phone-code mode. The phone-code endpoint waits for the WhatsApp websocket to open before requesting a code. The bot never deletes a valid saved session during an ordinary restart.
+`OWNER_NUMBER` is used for owner controls. The linked account’s own messages are also recognized as owner messages. Start with `npm install` and `npm start`. On a hosted deployment, open `/pairing` on the public app URL and choose QR or phone-code pairing; use `/health` for provider checks. Set `PAIRING_MODE=code` to choose phone-code mode on the first run. After a choice is made in the control center, that pairing preference is restored from persistent storage. The phone-code endpoint waits for the WhatsApp websocket to open and retries through a reconnect before requesting a code. The bot never deletes a valid saved session during an ordinary restart.
 
 `COMMAND_PREFIX` controls owner command prefixes and accepts any text, for example `.`, `!`, `!!`, or `orbit:`. Set `COMMAND_PREFIX=none` (or use the legacy `PREFIX` variable) to disable the command prefix; then use `advert ...` and `orbit ...` directly. Customer order and FAQ phrases remain prefixless in private chats. `COMMAND_PREFIX` takes precedence over `PREFIX` when both are set.
 

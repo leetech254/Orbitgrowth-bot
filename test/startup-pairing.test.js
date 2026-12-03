@@ -57,12 +57,14 @@ test('logged-out auth is archived instead of being reused forever', () => {
   fs.writeFileSync(path.join(auth, 'creds.json'), '{"registered":true}')
   fs.writeFileSync(path.join(auth, 'advertisements.json'), '{"version":2,"groups":{"123@g.us":{"enabled":true}}}')
   fs.writeFileSync(path.join(auth, '.channel-automation.json'), '{"accounts":{}}')
+  fs.writeFileSync(path.join(auth, '.pairing-settings.json'), '{"pairingMode":"code"}')
   fs.writeFileSync(path.join(auth, 'advert-demo.jpg'), 'image')
   try {
     rotateAuthDirectory(auth)
     assert.equal(fs.existsSync(path.join(auth, 'creds.json')), false)
     assert.equal(fs.existsSync(path.join(auth, 'advertisements.json')), true)
     assert.equal(fs.existsSync(path.join(auth, '.channel-automation.json')), true)
+    assert.equal(fs.existsSync(path.join(auth, '.pairing-settings.json')), true)
     assert.equal(fs.existsSync(path.join(auth, 'advert-demo.jpg')), true)
     assert.equal(fs.readdirSync(root).filter(name => name.startsWith('auth.logged-out-')).length, 1)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
@@ -79,7 +81,52 @@ test('pairing server exposes health and does not leak QR or codes through health
     assert.equal(JSON.parse(health.body).qr, undefined)
     const page = await get('/pairing')
     assert.equal(page.status, 200)
-    assert.match(page.body, /Orbit Growth WhatsApp pairing/)
+    assert.match(page.body, /Orbit Growth Control Center/)
+  } finally { await new Promise(resolve => server.server.close(resolve)) }
+})
+
+test('control center includes organized features and persists pairing mode', async () => {
+  const saved = []
+  let selectedMode = ''
+  const server = createPairingServer({
+    port: 0,
+    initialMode: 'code',
+    getRuntime: () => ({ connection: 'connecting', ready: true, connected: false, registered: false }),
+    onMode: async mode => { selectedMode = mode },
+    saveSettings: settings => saved.push(settings),
+    requestPairingCode: async () => 'ABCD-1234'
+  })
+  const address = await server.listen()
+  const request = (method, pathname, body) => new Promise((resolve, reject) => {
+    const req = http.request({ port: address.port, path: pathname, method, headers: body ? { 'content-type': 'application/json' } : {} }, response => {
+      let text = ''; response.on('data', chunk => { text += chunk }); response.on('end', () => resolve({ status: response.statusCode, body: text }))
+    }); req.on('error', reject); if (body) req.write(JSON.stringify(body)); req.end()
+  })
+  try {
+    const page = await request('GET', '/pairing')
+    assert.match(page.body, /Control center/)
+    assert.match(page.body, /WhatsApp is connected/)
+    assert.match(page.body, /Bot features/)
+    const settings = await request('GET', '/api/settings')
+    assert.deepEqual(JSON.parse(settings.body), { ok: true, pairingMode: 'code', persistent: true })
+    const changed = await request('POST', '/api/pairing/mode', { mode: 'qr' })
+    assert.equal(changed.status, 200)
+    assert.equal(selectedMode, 'qr')
+    assert.deepEqual(saved, [{ pairingMode: 'qr' }])
+  } finally { await new Promise(resolve => server.server.close(resolve)) }
+})
+
+test('phone-code pairing delegates while WhatsApp is reconnecting', async () => {
+  const server = createPairingServer({ port: 0, initialMode: 'code', getRuntime: () => ({ connection: 'close', ready: false, connected: false, registered: false }), onMode: async () => {}, requestPairingCode: async () => 'ABCD-1234' })
+  const address = await server.listen()
+  const response = await new Promise((resolve, reject) => {
+    const req = http.request({ port: address.port, path: '/api/pairing/code', method: 'POST', headers: { 'content-type': 'application/json' } }, result => {
+      let body = ''; result.on('data', chunk => { body += chunk }); result.on('end', () => resolve({ status: result.statusCode, body }))
+    }); req.on('error', reject); req.write(JSON.stringify({ number: '254781231617' })); req.end()
+  })
+  try {
+    assert.equal(response.status, 200)
+    assert.equal(JSON.parse(response.body).code, 'ABCD-1234')
   } finally { await new Promise(resolve => server.server.close(resolve)) }
 })
 

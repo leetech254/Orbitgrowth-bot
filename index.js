@@ -13,6 +13,7 @@ const { CHANNEL_LINKS, createChannelAutomation } = require('./lib/channelAutomat
 
 const authDir = resolveAuthDir(process.env)
 const channelStatePath = path.join(authDir, '.channel-automation.json')
+const pairingSettingsPath = path.join(authDir, '.pairing-settings.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const seenMessages = new Map()
 const runtime = { connection: 'starting', ready: false, connected: false, registered: false, error: '', authDir }
@@ -27,6 +28,38 @@ function saveChannelState(state) {
   const temporary = `${channelStatePath}.${process.pid}.tmp`
   fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 })
   fs.renameSync(temporary, channelStatePath)
+}
+function readPairingSettings() {
+  try {
+    const value = JSON.parse(fs.readFileSync(pairingSettingsPath, 'utf8'))
+    return value && typeof value === 'object' ? value : {}
+  } catch (_) { return {} }
+}
+function savePairingSettings(settings) {
+  fs.mkdirSync(path.dirname(pairingSettingsPath), { recursive: true, mode: 0o700 })
+  const temporary = `${pairingSettingsPath}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, JSON.stringify(settings, null, 2), { mode: 0o600 })
+  fs.renameSync(temporary, pairingSettingsPath)
+}
+function delay(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds)) }
+async function waitForPairingSocket(timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs
+  let lastError = null
+  while (Date.now() < deadline) {
+    if (!activeSocket && !starting) {
+      try { await start() } catch (error) { lastError = error }
+    }
+    const socket = activeSocket
+    if (socket && runtime.ready) {
+      try {
+        if (typeof socket.waitForSocketOpen === 'function') await socket.waitForSocketOpen()
+        if (socket === activeSocket) return socket
+      } catch (error) { lastError = error }
+    }
+    await delay(250)
+  }
+  const message = lastError?.message || 'WhatsApp is still reconnecting.'
+  throw new Error(`${message} Keep the pairing page open and try again in a few seconds.`)
 }
 function normalizeNumber(value) { return String(value || '').replace(/\D/g, '') }
 function configuredCommandPrefix() {
@@ -84,7 +117,7 @@ function rotateAuthDirectory(directory = authDir) {
   fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 })
   if (fs.existsSync(directory)) {
     const backup = `${directory}.logged-out-${new Date().toISOString().replace(/[:.]/g, '-')}`
-    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || /^advert-[\w-]+\.jpg$/i.test(name))
+    const preservedNames = fs.readdirSync(directory).filter(name => name === 'advertisements.json' || name === '.channel-automation.json' || name === '.pairing-settings.json' || /^advert-[\w-]+\.jpg$/i.test(name))
     try {
       fs.renameSync(directory, backup)
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -103,18 +136,18 @@ function setupPairingServer() {
   if (pairingServer || !configuredPort) return Promise.resolve()
   const port = Number(configuredPort)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT or SERVER_PORT must be an integer from 1 to 65535.')
+  const storedMode = readPairingSettings().pairingMode
+  const configuredMode = String(process.env.PAIRING_MODE || '').toLowerCase()
+  const initialMode = ['qr', 'code'].includes(storedMode) ? storedMode : (['qr', 'code'].includes(configuredMode) ? configuredMode : 'qr')
   pairingServer = createPairingServer({
     port,
+    initialMode,
+    saveSettings: settings => savePairingSettings({ ...readPairingSettings(), ...settings }),
     getRuntime: () => ({ ...runtime }),
     onMode: async mode => { pairingServer.setMode(mode); if (!activeSocket && !starting) await start() },
-    requestPairingCode: async phone => {
-      if (!activeSocket || !runtime.ready) throw new Error('WhatsApp connection is not ready.')
-      if (typeof activeSocket.waitForSocketOpen === 'function') await activeSocket.waitForSocketOpen()
-      return activeSocket.requestPairingCode(phone)
-    }
+    requestPairingCode: async phone => (await waitForPairingSocket()).requestPairingCode(phone)
   })
-  const mode = ['qr', 'code'].includes(String(process.env.PAIRING_MODE).toLowerCase()) ? String(process.env.PAIRING_MODE).toLowerCase() : 'qr'
-  pairingServer.setMode(mode)
+  pairingServer.setMode(initialMode)
   return pairingServer.listen().then(address => logger.info({ address, pairing: `http://0.0.0.0:${port}/pairing` }, 'Orbit Growth health and pairing server listening'))
 }
 
@@ -129,6 +162,7 @@ async function start() {
   runtime.ready = true
   runtime.connection = 'connecting'
   runtime.error = ''
+  if (pairingServer) pairingServer.setQr('')
   const sock = makeWASocket({ auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }, logger, markOnlineOnConnect: false, syncFullHistory: false })
   activeSocket = sock
   starting = false
@@ -203,4 +237,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, resolvePort, isAdvertCommand, isSelfMessage, isOwner, runtime, rotateAuthDirectory, waitForPairingSocket, resolveAuthDir: () => authDir }
