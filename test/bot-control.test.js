@@ -19,9 +19,18 @@ test('control commands accept prefixed and prefixless menu actions', () => {
   assert.deepEqual(parseControlCommand('.menu', '.'), { action: 'menu', rest: '' })
   assert.deepEqual(parseControlCommand('services', '.'), { action: 'services', rest: '' })
   assert.deepEqual(parseControlCommand('.help', '.'), { action: 'help', rest: '' })
+  assert.deepEqual(parseControlCommand('.ping', '.'), { action: 'ping', rest: '' })
   assert.deepEqual(parseControlCommand('settings menu minimal', '.'), { action: 'settings', rest: 'menu minimal' })
   assert.deepEqual(parseControlCommand('!!update', '!!'), { action: 'update', rest: '' })
   assert.equal(parseControlCommand('.advert help', '.'), null)
+})
+
+test('ping returns an immediate connection status response', async () => {
+  const sock = fakeSocket()
+  const handled = await handleBotControlCommand(sock, 'owner@s.whatsapp.net', null, '.ping', { prefix: '.', connected: true, isOwnerOrSudoCheck: true })
+  assert.equal(handled, true)
+  assert.match(sock.sent[0].payload.text, /PONG/)
+  assert.match(sock.sent[0].payload.text, /connected to WhatsApp/)
 })
 
 test('menu output is organized and reflects connection state', () => {
