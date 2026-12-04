@@ -172,13 +172,17 @@ function isSelfMessage(sock, message) {
   const account = identities[0] || ''
   const remoteJid = normalizeNumber(String(message?.key?.remoteJid || '').split('@')[0].split(':')[0])
   const isOwnChat = Boolean(remoteJid && identities.some(identity => remoteJid === identity || remoteJid.endsWith(identity) || identity.endsWith(remoteJid)))
+  const senderNumbers = [message?.key?.participant, message?.key?.senderPn, message?.key?.participantPn]
+    .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
+    .filter(Boolean)
+  const senderMatchesAccount = senderNumbers.some(sender => identities.some(identity => sender === identity || sender.endsWith(identity) || identity.endsWith(sender)))
   if (message?.key?.fromMe === true) {
     // WhatsApp marks manually typed messages in the linked account's
     // "Message yourself" chat as fromMe=true. Only suppress self-chat
-    // messages whose IDs were actually created by this bot process.
-    if (isOwnChat) {
-      return Boolean(sock?._orbitGrowthSentMessageIds?.has(message.key?.id))
-    }
+    // messages whose IDs were actually created by this bot process. Some
+    // accounts receive the self-chat as a LID while the linked device exposes
+    // a phone JID (or vice versa), so sender identity is also accepted.
+    if (isOwnChat || senderMatchesAccount) return Boolean(sock?._orbitGrowthSentMessageIds?.has(message.key?.id))
     return true
   }
   if (!account) return false
@@ -186,9 +190,7 @@ function isSelfMessage(sock, message) {
   // A message sent from the owner's phone to the linked account can use the
   // bot's own remoteJid while still having fromMe=false. Do not discard that
   // self-chat; only a participant/sender identity proves it came from the bot.
-  return [message?.key?.participant, message?.key?.senderPn, message?.key?.participantPn]
-    .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
-    .some(number => number && (number === account || number.endsWith(account) || account.endsWith(number)))
+  return senderMatchesAccount
 }
 function linkedIdentityNumbers(sock) {
   return [sock?.user?.id, sock?.user?.jid, sock?.user?.lid, process.env.OWNER_NUMBER]
