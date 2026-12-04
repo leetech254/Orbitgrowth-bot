@@ -165,6 +165,13 @@ function isAdvertCommand(text, prefix = configuredCommandPrefix()) {
   const pattern = prefix ? `^${escaped}\\s*advert(?=\\s|$)` : '^advert(?=\\s|$)'
   return new RegExp(pattern, 'i').test(raw)
 }
+function isOwnerControlText(text, prefix = configuredCommandPrefix()) {
+  const raw = String(text || '').trim()
+  if (!raw) return false
+  const escaped = String(prefix || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const command = prefix ? `^${escaped}\\s*` : '^'
+  return new RegExp(`${command}(?:menu|help|start|services|settings|update|ping|advert|orbit)(?=\\s|$)`, 'i').test(raw)
+}
 function isSelfMessage(sock, message) {
   const identities = [sock?.user?.id, sock?.user?.jid, sock?.user?.lid, process.env.OWNER_NUMBER]
     .map(value => normalizeNumber(String(value || '').split('@')[0].split(':')[0]))
@@ -340,6 +347,7 @@ async function start() {
     version,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
     markOnlineOnConnect: true,
+    emitOwnEvents: true,
     syncFullHistory: false,
     defaultQueryTimeoutMs: 60_000,
     connectTimeoutMs: 60_000,
@@ -438,19 +446,23 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (!['notify', 'append'].includes(type)) return
     for (const message of messages || []) {
+      if (!message?.message || remember(message.key?.id)) continue
+      const rawText = textOf(message).trim()
+      const prefix = configuredCommandPrefix()
+      const ownerControl = message.key?.fromMe === true && isOwner(sock, message) && isOwnerControlText(rawText, prefix)
       // Baileys emits our own sends through messages.upsert too. Never feed
       // bot-generated order replies, adverts, or status text back into the
-      // command routers, which would otherwise create loops.
-      if (isSelfMessage(sock, message)) continue
-      if (!message?.message || remember(message.key?.id)) continue
+      // command routers, which would otherwise create loops. A manually typed
+      // owner control command is allowed through even when WhatsApp delivers
+      // its self-chat using an unfamiliar LID.
+      if (isSelfMessage(sock, message) && !ownerControl) continue
       const chatId = message.key?.remoteJid
       if (!chatId) continue
       const account = sock.user?.id || sock.user?.jid || ''
       if (chatId.endsWith('@newsletter')) { await channelAutomation.handleMessage(sock, message, account, type).catch(() => {}); await handleChannelUpdate(sock, message).catch(error => logger.warn({ err: error }, 'Channel forwarding failed')); continue }
       if (chatId === 'status@broadcast') continue
-      const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message); const rawText = textOf(message).trim()
+      const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message)
       if (!rawText) continue
-      const prefix = configuredCommandPrefix()
       const controlled = await handleBotControlCommand(sock, chatId, message, rawText, {
         prefix,
         connected: runtime.connected,
@@ -484,4 +496,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }

@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -78,6 +78,14 @@ test('connection notice gate suppresses duplicate notices across reconnect-creat
   assert.equal(gate.claimConnected(), false)
   assert.equal(gate.claimReconnecting(), true)
   assert.equal(gate.claimReconnecting(), false)
+})
+
+test('owner control classifier recognizes commands for unknown self-chat JIDs', () => {
+  assert.equal(isOwnerControlText('.menu', '.'), true)
+  assert.equal(isOwnerControlText('.ping', '.'), true)
+  assert.equal(isOwnerControlText('.advert status', '.'), true)
+  assert.equal(isOwnerControlText('.settings', '.'), true)
+  assert.equal(isOwnerControlText('customer question', '.'), false)
 })
 
 test('owner identity is detected automatically from the linked WhatsApp device', () => {
