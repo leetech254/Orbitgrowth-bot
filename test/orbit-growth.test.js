@@ -82,6 +82,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   assert.deepEqual(orbit.parseCustomerQuestion('My cancellation failed'), { topic: 'support_followup', question: 'My cancellation failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('My refund failed'), { topic: 'support_followup', question: 'My refund failed' })
   assert.deepEqual(orbit.parseCustomerQuestion('hbdbsbdsbbsbs'), { topic: 'unclear' })
+  assert.deepEqual(orbit.parseCustomerQuestion('Gggggg'), { topic: 'unclear' })
   assert.deepEqual(orbit.parseCustomerQuestion('idk'), { topic: 'unclear' })
   assert.deepEqual(orbit.parseCustomerQuestion('???'), { topic: 'unclear' })
   for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'helo', 'holla', 'hiee', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'mornin', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'salam', 'salaam', 'asalamualaikum', 'sawubona', 'sanibonani', 'hey there', 'yo there', 'how far', 'big up', 'sharp sharp', 'eish']) {
@@ -257,6 +258,16 @@ test('unclear gibberish receives clarification instead of a support ticket', asy
   assert.match(sock.sent[0].payload.text, /didn’t quite understand/i)
   assert.match(sock.sent[0].payload.text, /order ID|help/i)
   assert.doesNotMatch(sock.sent[0].payload.text, /ticket/i)
+})
+
+test('repeated-character noise receives clarification instead of a support ticket', async () => {
+  const jid = '254700000099@s.whatsapp.net'
+  const sock = fakeSocket()
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Gggggg' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
+  assert.equal(sock.sent.length, 1)
+  assert.match(sock.sent[0].payload.text, /didn’t quite understand/i)
+  assert.doesNotMatch(sock.sent[0].payload.text, /support ticket|OG-SUPPORT/i)
 })
 
 test('customer thanks receive a welcome response instead of a support ticket', async () => {
