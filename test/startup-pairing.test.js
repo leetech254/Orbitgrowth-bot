@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -132,6 +132,23 @@ test('transport watchdog recognizes a closed WebSocket without rejecting test do
   assert.equal(socketTransportIsOpen({ ws: { readyState: 1 } }), true)
   assert.equal(socketTransportIsOpen({ ws: { readyState: 3 } }), false)
   assert.equal(socketTransportIsOpen({}), true)
+})
+
+test('transport watchdog reconnects an apparently open but inactive socket', async () => {
+  let recoveries = 0
+  let probes = 0
+  const stop = createSocketWatchdog({
+    sock: { ws: { readyState: 1 } },
+    isActive: () => true,
+    isConnected: () => true,
+    probe: async () => { probes += 1; throw new Error('probe failed') },
+    onTransportClosed: reason => { recoveries += 1; assert.equal(reason, 'probe-failed') },
+    intervalMs: 5
+  })
+  await new Promise(resolve => setTimeout(resolve, 25))
+  stop()
+  assert.equal(probes > 0, true)
+  assert.equal(recoveries > 0, true)
 })
 
 test('logged-out auth is archived instead of being reused forever', () => {

@@ -123,11 +123,23 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
-function createSocketWatchdog({ sock, isActive, isConnected, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
-  const timer = setInterval(() => {
+function createSocketWatchdog({ sock, isActive, isConnected, probe, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+  let probing = false
+  const timer = setInterval(async () => {
     if (!isActive() || !isConnected()) return
-    if (socketTransportIsOpen(sock)) return
-    onTransportClosed(sock.ws?.readyState)
+    if (!socketTransportIsOpen(sock)) {
+      onTransportClosed(sock.ws?.readyState)
+      return
+    }
+    if (typeof probe !== 'function' || probing) return
+    probing = true
+    try {
+      await probe()
+    } catch (error) {
+      if (isActive() && isConnected()) onTransportClosed('probe-failed')
+    } finally {
+      probing = false
+    }
   }, intervalMs)
   timer.unref?.()
   return () => clearInterval(timer)
@@ -399,8 +411,15 @@ async function start() {
     sock,
     isActive: () => activeSocket === sock,
     isConnected: () => runtime.connected,
+    probe: async () => {
+      const probeTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp transport probe timed out')), 10_000).unref?.())
+      const presenceProbe = typeof sock.sendPresenceUpdate === 'function'
+        ? sock.sendPresenceUpdate('available')
+        : (typeof sock.ws?.ping === 'function' ? Promise.resolve(sock.ws.ping()) : Promise.resolve())
+      await Promise.race([presenceProbe, probeTimeout])
+    },
     onTransportClosed: readyState => {
-      logger.warn({ readyState }, 'WhatsApp transport is no longer open; reconnecting with the saved session')
+      logger.warn({ readyState }, 'WhatsApp transport is inactive; reconnecting with the saved session')
       try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
     }
   })
