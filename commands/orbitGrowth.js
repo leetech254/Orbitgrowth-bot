@@ -486,7 +486,18 @@ function handleGreetingSettings(settings, rest, command) {
 }
 
 async function send(sock, chatId, message, text) {
-  return sock.sendMessage(chatId, { text }, { quoted: message }).catch(() => null)
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      return await sock.sendMessage(chatId, { text }, { quoted: message })
+    } catch (error) {
+      if (attempt < 2) {
+        await wait(750)
+        continue
+      }
+      console.warn('[orbit-growth] WhatsApp send failed', { chatId, error: error?.message || String(error) })
+    }
+  }
+  return null
 }
 
 function wait(milliseconds) {

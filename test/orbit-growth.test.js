@@ -373,7 +373,7 @@ test('customer response retries after WhatsApp rejects the previous send', async
     sent: [],
     async sendMessage(chatId, payload, options) {
       attempts += 1
-      if (attempts === 1) throw new Error('temporary WhatsApp send failure')
+      if (attempts <= 2) throw new Error('temporary WhatsApp send failure')
       this.sent.push({ chatId, payload, options })
       return { key: { id: String(this.sent.length) } }
     }
@@ -381,7 +381,7 @@ test('customer response retries after WhatsApp rejects the previous send', async
   const message = { key: { remoteJid: jid }, message: { conversation: 'What services do you offer?' } }
   await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
   await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
-  assert.equal(attempts, 2)
+  assert.equal(attempts, 3)
   assert.equal(sock.sent.length, 1)
   assert.match(sock.sent[0].payload.text, /social-media growth services/i)
 })
