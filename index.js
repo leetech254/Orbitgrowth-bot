@@ -42,6 +42,26 @@ let starting = false
 let pairingServer = null
 let startupLogged = false
 let waWebVersion = null
+// These gates intentionally live outside start(). A reconnect creates a new
+// Baileys socket, but it is still the same bot process and must not send a
+// fresh "restarted successfully" message every time the transport recovers.
+function createConnectionNoticeGate() {
+  let connectedSent = false
+  let reconnectingSent = false
+  return {
+    claimConnected() {
+      if (connectedSent) return false
+      connectedSent = true
+      return true
+    },
+    claimReconnecting() {
+      if (reconnectingSent) return false
+      reconnectingSent = true
+      return true
+    }
+  }
+}
+const connectionNoticeGate = createConnectionNoticeGate()
 
 function readChannelState() { try { return JSON.parse(fs.readFileSync(channelStatePath, 'utf8')) } catch (_) { return { accounts: {} } } }
 function saveChannelState(state) {
@@ -346,8 +366,6 @@ async function start() {
       try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
     }
   })
-  let connectedNoticeSent = false
-  let reconnectingNoticeSent = false
   let pairingReadyLogged = false
   sock.ev.on('creds.update', update => Promise.resolve(saveCreds(update)).catch(error => logger.error({ err: error }, 'Could not persist WhatsApp credentials')))
   const channelAutomation = createChannelAutomation({ channels: CHANNEL_LINKS, state: readChannelState(), persist: saveChannelState, logger })
@@ -373,9 +391,7 @@ async function start() {
       runtime.reconnectAttempts = 0
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
-      if (!connectedNoticeSent) {
-        connectedNoticeSent = await sendConnectionNotice(sock, restartNoticeText(sock))
-      }
+      if (connectionNoticeGate.claimConnected()) await sendConnectionNotice(sock, restartNoticeText(sock))
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
     }
@@ -391,8 +407,7 @@ async function start() {
       runtime.lastDisconnectedAt = new Date().toISOString()
       runtime.lastDisconnectStatus = status
       runtime.lastDisconnectError = message
-      if (wasConnected && !reconnectingNoticeSent) {
-        reconnectingNoticeSent = true
+      if (wasConnected && connectionNoticeGate.claimReconnecting()) {
         await sendConnectionNotice(sock, '🔄 *Orbit Growth is reconnecting*\n\nWhatsApp temporarily disconnected. Your saved session and settings are preserved while the bot retries automatically.')
       }
       const requiresFreshPairing = shouldStartFreshPairing(lastDisconnect?.error, status)
@@ -467,4 +482,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }

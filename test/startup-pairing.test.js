@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, disconnectStatus, isAdvertCommand, isOwner, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -69,6 +69,14 @@ test('restart notice reports owner, prefix, connection, and response readiness',
     if (previousPrefix === undefined) delete process.env.COMMAND_PREFIX
     else process.env.COMMAND_PREFIX = previousPrefix
   }
+})
+
+test('connection notice gate suppresses duplicate notices across reconnect-created sockets', () => {
+  const gate = createConnectionNoticeGate()
+  assert.equal(gate.claimConnected(), true)
+  assert.equal(gate.claimConnected(), false)
+  assert.equal(gate.claimReconnecting(), true)
+  assert.equal(gate.claimReconnecting(), false)
 })
 
 test('owner identity is detected automatically from the linked WhatsApp device', () => {
