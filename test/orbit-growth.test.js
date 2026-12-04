@@ -256,8 +256,8 @@ test('unclear gibberish receives clarification instead of a support ticket', asy
   await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
   assert.equal(sock.sent.length, 1)
   assert.equal(sock.sent[0].chatId, jid)
-  assert.match(sock.sent[0].payload.text, /didn’t quite understand/i)
-  assert.match(sock.sent[0].payload.text, /order ID|help/i)
+  assert.match(sock.sent[0].payload.text, /not quite sure what you mean/i)
+  assert.match(sock.sent[0].payload.text, /Where is my order\?|payments|help/i)
   assert.doesNotMatch(sock.sent[0].payload.text, /ticket/i)
 })
 
@@ -267,7 +267,7 @@ test('repeated-character noise receives clarification instead of a support ticke
   const message = { key: { remoteJid: jid }, message: { conversation: 'Gggggg' } }
   await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
   assert.equal(sock.sent.length, 1)
-  assert.match(sock.sent[0].payload.text, /didn’t quite understand/i)
+  assert.match(sock.sent[0].payload.text, /not quite sure what you mean/i)
   assert.doesNotMatch(sock.sent[0].payload.text, /support ticket|OG-SUPPORT/i)
 })
 

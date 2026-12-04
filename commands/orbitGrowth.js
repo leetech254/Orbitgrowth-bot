@@ -425,7 +425,7 @@ function faqResponse(topic, detail = '') {
       }
     case 'unclear':
       return {
-        text: 'I didn’t quite understand that message. Please send your order ID, ask a question about your order or payment, or type `help` to see what I can do.',
+        text: 'I’m not quite sure what you mean yet, but I’m happy to help. You can send your order ID, ask “Where is my order?”, or ask about payments, delivery, refunds, or services. Type `help` to see more options.',
         pendingType: null
       }
     default:
