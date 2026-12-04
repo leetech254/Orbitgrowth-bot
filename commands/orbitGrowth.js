@@ -507,7 +507,6 @@ async function sendCustomerMessage(sock, chatId, message, text, dedupeText = tex
     if (now - timestamp > CUSTOMER_DUPLICATE_TTL_MS) history.delete(sendKey)
   }
   if (previous && now - previous < CUSTOMER_DUPLICATE_TTL_MS) return null
-  history.set(key, now)
 
   if (typeof sock?.sendPresenceUpdate === 'function') {
     try {
@@ -517,7 +516,10 @@ async function sendCustomerMessage(sock, chatId, message, text, dedupeText = tex
     } catch (_) {}
     try { await sock.sendPresenceUpdate('paused', chatId) } catch (_) {}
   }
-  return send(sock, chatId, message, text)
+  const result = await send(sock, chatId, message, text)
+  // Do not suppress a retry when WhatsApp rejected the previous send.
+  if (result !== null) history.set(key, now)
+  return result
 }
 
 function customerSupportMessage(sock, chatId, text) {
@@ -597,11 +599,13 @@ function customerReplyText(chatId, topic, text, repeatText) {
   const key = `${String(chatId)}:${topic}`
   const now = Date.now()
   const previous = recentCustomerReplies.get(key)
-  recentCustomerReplies.set(key, now)
   for (const [replyKey, timestamp] of recentCustomerReplies) {
     if (now - timestamp > REPLY_DEDUP_TTL_MS) recentCustomerReplies.delete(replyKey)
   }
-  return previous && now - previous < REPLY_DEDUP_TTL_MS ? repeatText : text
+  return {
+    text: previous && now - previous < REPLY_DEDUP_TTL_MS ? repeatText : text,
+    commit() { recentCustomerReplies.set(key, now) }
+  }
 }
 
 async function orbitGrowthCommand(sock, chatId, message, userMessage, context = {}) {
@@ -666,7 +670,10 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
       : 'I can still help. Reply with an order ID or ask about delivery, payment, refunds, cancellation, pricing, or security.'
-    return replyCustomer(customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText))
+    const response = customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText)
+    const result = await replyCustomer(response.text)
+    if (result !== null) response.commit()
+    return result
   }
 
   if (action === 'escalate') {

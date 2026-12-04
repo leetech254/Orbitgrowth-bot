@@ -366,6 +366,26 @@ test('customer replies show bounded typing presence first and suppress identical
   assert.match(sent[0].payload.text, /order ID/i)
 })
 
+test('customer response retries after WhatsApp rejects the previous send', async () => {
+  const jid = '254700000094@s.whatsapp.net'
+  let attempts = 0
+  const sock = {
+    sent: [],
+    async sendMessage(chatId, payload, options) {
+      attempts += 1
+      if (attempts === 1) throw new Error('temporary WhatsApp send failure')
+      this.sent.push({ chatId, payload, options })
+      return { key: { id: String(this.sent.length) } }
+    }
+  }
+  const message = { key: { remoteJid: jid }, message: { conversation: 'What services do you offer?' } }
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
+  await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.' })
+  assert.equal(attempts, 2)
+  assert.equal(sock.sent.length, 1)
+  assert.match(sock.sent[0].payload.text, /social-media growth services/i)
+})
+
 test('owner Orbit Growth replies are immediate without customer typing or deduplication', async () => {
   const jid = '254700000001@s.whatsapp.net'
   const sent = []
