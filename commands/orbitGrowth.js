@@ -297,7 +297,7 @@ function parseCustomerQuestion(value) {
   if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services|lee(?:[\s-]+tech)?|orbit(?:[\s-]+growth)?|smm)\b/i.test(text)) return { topic: 'about' }
   const compact = text.replace(/[^a-z]/gi, '')
   const vowels = (compact.match(/[aeiou]/gi) || []).length
-  if (/^[!?.,~_\-…]+$/.test(text) || /^[a-z]{1,3}$/i.test(text) || /^(?:([a-z])\1{3,})$/i.test(compact)) return { topic: 'unclear' }
+  if (/^[!?.,~_\-…]+$/.test(text) || /^[a-z]{1,3}$/i.test(text) || /^(?:([a-z])\1{3,})$/i.test(compact) || /^(?=.*[a-z])(?=.*[A-Z])[a-z]{8,}$/i.test(text)) return { topic: 'unclear' }
   if (!/[\s@]/.test(text) && compact.length >= 8 && vowels / compact.length < 0.2) return { topic: 'unclear' }
   return null
 }
