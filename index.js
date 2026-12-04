@@ -132,6 +132,22 @@ function createSocketWatchdog({ sock, isActive, isConnected, onTransportClosed, 
   timer.unref?.()
   return () => clearInterval(timer)
 }
+function scheduleSocketStart(delayMs, reason = 'reconnect') {
+  if (reconnectTimer) return false
+  const waitMs = Math.max(250, Number(delayMs) || 1000)
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null
+    start().catch(error => {
+      runtime.error = error.message || String(error)
+      reconnectAttempts += 1
+      runtime.reconnectAttempts = reconnectAttempts
+      logger.error({ err: error, reason, retryInMs: Math.min(120_000, 15_000 * (2 ** Math.min(reconnectAttempts - 1, 3))) }, 'WhatsApp start attempt failed; retry scheduled')
+      scheduleSocketStart(Math.min(120_000, 15_000 * (2 ** Math.min(reconnectAttempts - 1, 3))), reason)
+    })
+  }, waitMs)
+  reconnectTimer.unref?.()
+  return true
+}
 async function waitForPairingSocket(timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs
   let lastError = null
@@ -328,31 +344,43 @@ function setupPairingServer() {
 async function start() {
   if (activeSocket || starting) return activeSocket
   starting = true
-  await setupPairingServer()
-  fs.mkdirSync(authDir, { recursive: true, mode: 0o700 })
-  const cleanup = cleanupStorage({ authDir })
-  if (cleanup.total > 0) logger.info({ ...cleanup }, 'Storage housekeeping removed disposable files')
-  const { state, saveCreds } = await useMultiFileAuthState(authDir)
-  runtime.registered = Boolean(state.creds.registered)
-  runtime.connected = false
-  runtime.ready = false
-  runtime.connection = 'connecting'
-  runtime.error = ''
-  if (pairingServer) pairingServer.setQr('')
-  if (!startupLogged) { logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection'); startupLogged = true }
-  const version = await resolveWaWebVersion()
-  const sock = makeWASocket({
-    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) },
-    logger: whatsappLogger,
-    version,
-    browser: ['Ubuntu', 'Chrome', '20.0.04'],
-    markOnlineOnConnect: true,
-    emitOwnEvents: true,
-    syncFullHistory: false,
-    defaultQueryTimeoutMs: 60_000,
-    connectTimeoutMs: 60_000,
-    keepAliveIntervalMs: Number(process.env.WA_KEEPALIVE_MS || 10_000)
-  })
+  let sock
+  let saveCreds
+  try {
+    await setupPairingServer()
+    fs.mkdirSync(authDir, { recursive: true, mode: 0o700 })
+    const cleanup = cleanupStorage({ authDir })
+    if (cleanup.total > 0) logger.info({ ...cleanup }, 'Storage housekeeping removed disposable files')
+    const { state, saveCreds: persistCredentials } = await useMultiFileAuthState(authDir)
+    saveCreds = persistCredentials
+    runtime.registered = Boolean(state.creds.registered)
+    runtime.connected = false
+    runtime.ready = false
+    runtime.connection = 'connecting'
+    runtime.error = ''
+    if (pairingServer) pairingServer.setQr('')
+    if (!startupLogged) { logger.info({ authDir, registered: runtime.registered }, 'Starting WhatsApp connection'); startupLogged = true }
+    const version = await resolveWaWebVersion()
+    sock = makeWASocket({
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, whatsappLogger) },
+      logger: whatsappLogger,
+      version,
+      browser: ['Ubuntu', 'Chrome', '20.0.04'],
+      markOnlineOnConnect: true,
+      emitOwnEvents: true,
+      syncFullHistory: false,
+      defaultQueryTimeoutMs: 60_000,
+      connectTimeoutMs: 60_000,
+      keepAliveIntervalMs: Number(process.env.WA_KEEPALIVE_MS || 10_000)
+    })
+  } catch (error) {
+    starting = false
+    runtime.connection = 'close'
+    runtime.connected = false
+    runtime.ready = false
+    runtime.error = error.message || String(error)
+    throw error
+  }
   const sentMessageIds = new Set()
   sock._orbitGrowthSentMessageIds = sentMessageIds
   const originalSendMessage = sock.sendMessage.bind(sock)
@@ -422,13 +450,11 @@ async function start() {
       }
       const requiresFreshPairing = shouldStartFreshPairing(lastDisconnect?.error, status)
       if (!requiresFreshPairing) {
-        clearTimeout(reconnectTimer)
         reconnectAttempts += 1
         runtime.reconnectAttempts = reconnectAttempts
         const retryInMs = Math.min(120_000, 15_000 * (2 ** Math.min(reconnectAttempts - 1, 3)))
         if (reconnectAttempts === 1 || reconnectAttempts % 5 === 0) logger.warn({ status: status || 'unknown', error: runtime.error, retryInMs, attempt: reconnectAttempts }, 'WhatsApp connection closed; reconnect scheduled')
-        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Reconnect failed') }), retryInMs)
-        reconnectTimer.unref?.()
+        scheduleSocketStart(retryInMs, 'connection-close')
       } else {
         runtime.registered = false
         runtime.error = `${message} A fresh pairing window is starting.`
@@ -436,9 +462,9 @@ async function start() {
         rotateAuthDirectory()
         logger.warn({ status, error: runtime.error }, 'WhatsApp session logged out; credentials archived and fresh pairing scheduled')
         clearTimeout(reconnectTimer)
+        reconnectTimer = null
         runtime.reconnectAttempts = 0
-        reconnectTimer = setTimeout(() => start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Fresh pairing restart failed') }), 1000)
-        reconnectTimer.unref?.()
+        scheduleSocketStart(1000, 'fresh-pairing')
       }
     }
   })
@@ -488,12 +514,12 @@ async function start() {
   return sock
 }
 
-async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; socket?._orbitGrowthWatchdog?.(); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
+async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; starting = false; socket?._orbitGrowthWatchdog?.(); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
 
 if (require.main === module) {
   process.once('SIGTERM', () => shutdown().finally(() => process.exit(0)))
   process.once('SIGINT', () => shutdown().finally(() => process.exit(0)))
-  start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start'); process.exitCode = 1 })
+  start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start; retry scheduled'); scheduleSocketStart(5000, 'initial-start') })
 }
 
 module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
