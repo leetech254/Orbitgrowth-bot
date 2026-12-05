@@ -30,6 +30,7 @@ const runtime = {
   authDir,
   processStartedAt: new Date().toISOString(),
   connectedAt: null,
+  lastInboundAt: null,
   lastDisconnectedAt: null,
   lastDisconnectStatus: 0,
   lastDisconnectError: '',
@@ -123,11 +124,19 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
-function createSocketWatchdog({ sock, isActive, isConnected, probe, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+function createSocketWatchdog({ sock, isActive, isConnected, probe, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
   let probing = false
+  let recoveryRequested = false
   const timer = setInterval(async () => {
     if (!isActive() || !isConnected()) return
+    const lastInboundAt = typeof getLastInboundAt === 'function' ? getLastInboundAt() : null
+    if (!recoveryRequested && lastInboundAt && Date.now() - lastInboundAt >= inboundIdleMs) {
+      recoveryRequested = true
+      onTransportClosed('inbound-idle')
+      return
+    }
     if (!socketTransportIsOpen(sock)) {
+      recoveryRequested = true
       onTransportClosed(sock.ws?.readyState)
       return
     }
@@ -411,6 +420,7 @@ async function start() {
     sock,
     isActive: () => activeSocket === sock,
     isConnected: () => runtime.connected,
+    getLastInboundAt: () => runtime.lastInboundAt,
     probe: async () => {
       const probeTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp transport probe timed out')), 10_000).unref?.())
       const presenceProbe = typeof sock.sendPresenceUpdate === 'function'
@@ -501,6 +511,7 @@ async function start() {
       // owner control command is allowed through even when WhatsApp delivers
       // its self-chat using an unfamiliar LID.
       if (isSelfMessage(sock, message) && !ownerControl) continue
+      runtime.lastInboundAt = Date.now()
       const chatId = message.key?.remoteJid
       if (!chatId) continue
       const account = sock.user?.id || sock.user?.jid || ''

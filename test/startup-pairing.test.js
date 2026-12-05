@@ -151,6 +151,22 @@ test('transport watchdog reconnects an apparently open but inactive socket', asy
   assert.equal(recoveries > 0, true)
 })
 
+test('transport watchdog refreshes a socket with a stalled inbound message stream', async () => {
+  let recoveries = 0
+  const stop = createSocketWatchdog({
+    sock: { ws: { readyState: 1 } },
+    isActive: () => true,
+    isConnected: () => true,
+    getLastInboundAt: () => Date.now() - 100,
+    inboundIdleMs: 10,
+    onTransportClosed: reason => { recoveries += 1; assert.equal(reason, 'inbound-idle') },
+    intervalMs: 5
+  })
+  await new Promise(resolve => setTimeout(resolve, 25))
+  stop()
+  assert.equal(recoveries, 1)
+})
+
 test('logged-out auth is archived instead of being reused forever', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-logout-'))
   const auth = path.join(root, 'auth')
