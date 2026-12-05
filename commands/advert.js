@@ -214,7 +214,7 @@ function messageCaption(content, depth = 0, seen = new Set()) {
   return ''
 }
 
-function mediaFromCommand(message) {
+function mediaFromCommand(message, options = {}) {
   const direct = imagePayload(message?.message)
   const quoted = imagePayload(quotedContent(message))
   if (direct) return { type: 'image', payload: direct }
@@ -225,9 +225,12 @@ function mediaFromCommand(message) {
   const stanzaId = findContextInfo(message?.message)?.stanzaId
   const byId = stanzaId && (recentAdvertMediaById.get(`${chatId || ''}:${stanzaId}`) || recentAdvertMediaById.get(stanzaId))
   if (byId && Date.now() - byId.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) return { type: 'image', payload: byId.payload }
+  if (options.allowRecent === false) return null
   const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAnyAdvertMedia || latestAdvertMedia
-  const hasTextReplyContext = Boolean(findContextInfo(message?.message))
-  if (recent && hasTextReplyContext && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
+  // Some WhatsApp clients strip contextInfo entirely when the command is
+  // sent immediately after an image. Advert setup is owner-only, so the
+  // short-lived latest-image cache is the correct fallback for that command.
+  if (recent && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
     return { type: 'image', payload: recent.payload }
   }
   return null
@@ -927,7 +930,7 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const separator = payload.indexOf('|')
           const intervalMs = parseInterval(separator < 0 ? payload : payload.slice(0, separator))
           const advertText = separator < 0 ? captionFromCommand(message) : captionAfterSeparator(payload, separator)
-          const hasMedia = Boolean(mediaFromCommand(message))
+          const hasMedia = Boolean(mediaFromCommand(message, { allowRecent: bulkAction !== 'edit' || separator < 0 }))
           if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set all 6h | Your advert text` or `.advert set 1,3 6h | Your advert text`.')
           if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
           if (separator < 0 && advertText && !hasMedia) { logAdvertMediaIssue(message, 'caption received but no image payload'); return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set all 8h` so it is saved as an image advert.') }
@@ -1016,7 +1019,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
             const separator = payload.indexOf('|')
             const intervalMs = parseInterval(separator < 0 ? payload : payload.slice(0, separator))
             const advertText = separator < 0 ? captionFromCommand(message) : captionAfterSeparator(payload, separator)
-            const hasMedia = Boolean(mediaFromCommand(message))
+            const hasMedia = Boolean(mediaFromCommand(message, { allowRecent: dmAction !== 'edit' || separator < 0 }))
             if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set <group number> 10m–30d | Your advert text`.')
             if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
             let media = current?.media || null
