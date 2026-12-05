@@ -30,6 +30,7 @@ const runtime = {
   authDir,
   processStartedAt: new Date().toISOString(),
   connectedAt: null,
+  socketStartedAt: null,
   lastInboundAt: null,
   lastDisconnectedAt: null,
   lastDisconnectStatus: 0,
@@ -124,11 +125,17 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
-function createSocketWatchdog({ sock, isActive, isConnected, probe, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketStartedAt, maxSocketAgeMs = 24 * 60 * 60 * 1000, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
   let probing = false
   let recoveryRequested = false
   const timer = setInterval(async () => {
     if (!isActive() || !isConnected()) return
+    const socketStartedAt = typeof getSocketStartedAt === 'function' ? getSocketStartedAt() : null
+    if (!recoveryRequested && socketStartedAt && Date.now() - socketStartedAt >= maxSocketAgeMs) {
+      recoveryRequested = true
+      onTransportClosed('max-age')
+      return
+    }
     const lastInboundAt = typeof getLastInboundAt === 'function' ? getLastInboundAt() : null
     if (!recoveryRequested && lastInboundAt && Date.now() - lastInboundAt >= inboundIdleMs) {
       recoveryRequested = true
@@ -415,11 +422,14 @@ async function start() {
     return result
   }
   activeSocket = sock
+  runtime.socketStartedAt = Date.now()
   starting = false
   sock._orbitGrowthWatchdog = createSocketWatchdog({
     sock,
     isActive: () => activeSocket === sock,
     isConnected: () => runtime.connected,
+    getSocketStartedAt: () => runtime.socketStartedAt,
+    maxSocketAgeMs: Math.max(15 * 60 * 1000, Number(process.env.WA_MAX_SOCKET_AGE_MS || 24 * 60 * 60 * 1000)),
     getLastInboundAt: () => runtime.lastInboundAt,
     probe: async () => {
       const probeTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp transport probe timed out')), 10_000).unref?.())
@@ -466,6 +476,7 @@ async function start() {
       sock._orbitGrowthWatchdog?.()
       const wasConnected = runtime.connected === true
       runtime.connected = false; runtime.ready = false; detachAdvertScheduler(sock)
+      runtime.socketStartedAt = null
       if (activeSocket !== sock) return
       activeSocket = null
       const status = disconnectStatus(lastDisconnect?.error)
