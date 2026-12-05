@@ -291,6 +291,7 @@ function advertHelp(context = {}) {
     `• ${example(' schedule')} — show active adverts and next broadcast times`,
     `• ${example(' on/off/status/now/clear <group number>')} — manage one group`,
     `• ${example(' status')} — view all enabled groups`,
+    `• ${example(' show all')} — show every participating group, advert type, and saved caption`,
     `• ${example(' now')} — send each enabled advert immediately`,
     `• ${example(' channel on')} — show available channels and enable forwarding`,
     `• ${example(' channel add <JID>')} — add one followed channel`,
@@ -376,7 +377,8 @@ async function ownerDmStatus(sock, state) {
     const delivery = config.lastDelivery || 'not sent'
     const next = config.enabled && config.nextAt ? new Date(config.nextAt).toLocaleString() : 'paused'
     const name = config.groupName || config.subject || names.get(groupId) || 'Configured group'
-    return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
+    const content = String(config.message || '').replace(/\r?\n/g, ' ').trim() || (config.media ? '(image advert caption is empty)' : '(no advert content)')
+    return `${index + 1}. *${name}*\n   Group ID: ${tick}${groupId}${tick}\n   Type: *${advertContentType(config)}*\n   Caption: ${content.slice(0, 200)}\n   Status: *${stateLabel}* | Delivery: *${delivery}* | Sent: *${Number(config.sentCount || 0)}*\n   Next: ${next}`
   })
   return `📢 *ADVERT STATUS*\n\n${lines.join('\n\n')}`
 }
@@ -680,10 +682,12 @@ function detachAdvertScheduler(sock) {
 async function advertCommand(sock, chatId, message, userMessage, context = {}) {
   if (!context.isOwnerOrSudoCheck) return reply(sock, chatId, message, '❌ Only the bot owner or sudo can configure automated advertising.')
   const parsedCommand = parseAdvertCommandText(userMessage, context)
-  const action = parsedCommand.action || 'help'
+  let action = parsedCommand.action || 'help'
   const rest = parsedCommand.rest
   const args = rest.split(/\s+/).filter(Boolean)
   const state = loadState()
+  // `show` is a readable owner alias for the existing status views.
+  if (action === 'show') action = 'status'
 
   if (!context.isGroup || !chatId.endsWith('@g.us')) {
     if (action === 'help') return reply(sock, chatId, message, advertHelp(context))
@@ -800,7 +804,8 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
           const tick = String.fromCharCode(96)
           const lines = targets.map((target, index) => {
             const config = state.groups[target.jid]
-            return `${index + 1}. *${target.subject || 'Unnamed group'}*\n   Group ID: ${tick}${target.number}${tick} — *${config ? (config.enabled ? 'ON' : 'OFF') : 'NOT CONFIGURED'}*${config ? `\n   Type: *${advertContentType(config)}*` : ''}`
+            const content = config ? String(config.message || '').replace(/\r?\n/g, ' ').trim() || (config.media ? '(image advert caption is empty)' : '(no advert content)') : ''
+            return `${index + 1}. *${target.subject || 'Unnamed group'}*\n   Group ID: ${tick}${target.number}${tick} — *${config ? (config.enabled ? 'ON' : 'OFF') : 'NOT CONFIGURED'}*${config ? `\n   Type: *${advertContentType(config)}*\n   Caption: ${content.slice(0, 200)}` : ''}`
           })
           return replyInteractive(sock, chatId, message, `📢 *BULK ADVERT STATUS*\n\n${lines.join('\n')}`, [{ id: `.advert on ${bulkTarget}`, label: `Enable ${bulkTarget}` }, { id: `.advert off ${bulkTarget}`, label: `Pause ${bulkTarget}` }])
         }
@@ -977,7 +982,8 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     const delivery = current.lastDelivery === 'retrying'
       ? `Retrying: *${current.lastError || 'temporary send failure'}*`
       : `Last delivery: *${current.lastDelivery || 'not sent'}*`
-    return reply(sock, chatId, message, `📢 *ADVERT STATUS*\n\nGroup: *${advertGroupName(current)}*\nGroup ID: \`${chatId}\`\nStatus: *${current.enabled ? 'ON' : 'OFF'}*\nInterval: *${formatInterval(current.intervalMs)}*\nNext advert: *${next}*\nSent: *${Number(current.sentCount || 0)}*\n${delivery}\n\nMessage:\n${current.message}`)
+    const content = String(current.message || '').trim() || (current.media ? '(image advert caption is empty)' : '(no advert content)')
+    return reply(sock, chatId, message, `📢 *ADVERT STATUS*\n\nGroup: *${advertGroupName(current)}*\nGroup ID: \`${chatId}\`\nStatus: *${current.enabled ? 'ON' : 'OFF'}*\nType: *${advertContentType(current)}*\nInterval: *${formatInterval(current.intervalMs)}*\nNext advert: *${next}*\nSent: *${Number(current.sentCount || 0)}*\n${delivery}\n\nCaption:\n${content}`)
   }
   if (action === 'off' || action === 'stop' || action === 'pause') {
     if (!current) return reply(sock, chatId, message, '📢 No advert is configured for this group.')
