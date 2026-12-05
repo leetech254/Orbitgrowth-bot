@@ -23,6 +23,7 @@ const sending = new Set()
 const recentAdvertMedia = new Map()
 const recentAdvertMediaById = new Map()
 let latestAdvertMedia = null
+let latestAnyAdvertMedia = null
 const RECENT_ADVERT_MEDIA_MAX_AGE_MS = 10 * 60 * 1000
 let storageWarningShown = false
 let storagePressureUntil = 0
@@ -224,8 +225,8 @@ function mediaFromCommand(message) {
   const stanzaId = findContextInfo(message?.message)?.stanzaId
   const byId = stanzaId && (recentAdvertMediaById.get(`${chatId || ''}:${stanzaId}`) || recentAdvertMediaById.get(stanzaId))
   if (byId && Date.now() - byId.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) return { type: 'image', payload: byId.payload }
-  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
-  const hasTextReplyContext = Boolean(message?.message?.extendedTextMessage?.contextInfo)
+  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAnyAdvertMedia || latestAdvertMedia
+  const hasTextReplyContext = Boolean(findContextInfo(message?.message))
   if (recent && hasTextReplyContext && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
     return { type: 'image', payload: recent.payload }
   }
@@ -234,7 +235,7 @@ function mediaFromCommand(message) {
 
 function recentMediaEntryForCommand(message) {
   const chatId = message?.key?.remoteJid
-  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
+  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAnyAdvertMedia || latestAdvertMedia
   return recent && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS ? recent : null
 }
 
@@ -266,6 +267,7 @@ function rememberAdvertMediaMessage(message) {
       recentAdvertMediaById.set(message.key.id, entry)
       if (chatId) recentAdvertMediaById.set(`${chatId}:${message.key.id}`, entry)
     }
+    latestAnyAdvertMedia = entry
     if (message?.key?.fromMe === true) latestAdvertMedia = entry
   }
 }
