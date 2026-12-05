@@ -25,8 +25,13 @@ test('storage housekeeping removes disposable files but preserves active data', 
     fs.writeFileSync(path.join(authDir, 'advert-kept.jpg'), 'keep')
     fs.writeFileSync(path.join(authDir, 'advert-orphan.jpg'), 'remove')
     fs.writeFileSync(path.join(authDir, 'advertisements.json.123.tmp'), 'remove')
+    fs.writeFileSync(path.join(authDir, 'orbit-growth.sqlite'), 'remove')
+    fs.writeFileSync(path.join(authDir, 'orbit-growth.sqlite-wal'), 'remove')
+    fs.writeFileSync(path.join(authDir, 'orbit-growth.sqlite3'), 'keep')
     olden(path.join(authDir, 'advert-orphan.jpg'), cleanup.ORPHAN_MEDIA_MAX_AGE_MS + 1000)
     olden(path.join(authDir, 'advertisements.json.123.tmp'), cleanup.ATOMIC_TEMP_MAX_AGE_MS + 1000)
+    olden(path.join(authDir, 'orbit-growth.sqlite'), cleanup.DISPOSABLE_DATABASE_MAX_AGE_MS + 1000)
+    olden(path.join(authDir, 'orbit-growth.sqlite-wal'), cleanup.DISPOSABLE_DATABASE_MAX_AGE_MS + 1000)
 
     const updateTemp = path.join(tmpDir, 'orbit-growth-update-old')
     fs.mkdirSync(updateTemp)
@@ -39,13 +44,16 @@ test('storage housekeeping removes disposable files but preserves active data', 
     }
 
     const result = cleanup.cleanupStorage({ authDir, tmpDir })
-    assert.equal(result.total, 4)
+    assert.equal(result.total, 7)
     assert.equal(fs.existsSync(path.join(authDir, 'advert-kept.jpg')), true)
     assert.equal(fs.existsSync(path.join(authDir, 'advert-orphan.jpg')), false)
     assert.equal(fs.existsSync(path.join(authDir, 'advertisements.json.123.tmp')), false)
+    assert.equal(fs.existsSync(path.join(authDir, 'orbit-growth.sqlite')), false)
+    assert.equal(fs.existsSync(path.join(authDir, 'orbit-growth.sqlite-wal')), false)
+    assert.equal(fs.existsSync(path.join(authDir, 'orbit-growth.sqlite3')), true)
     assert.equal(fs.existsSync(updateTemp), false)
     assert.equal(fs.existsSync(oldBackups[0]), true)
-    assert.equal(fs.existsSync(oldBackups[1]), true)
+    assert.equal(fs.existsSync(oldBackups[1]), false)
     assert.equal(fs.existsSync(oldBackups[2]), false)
     assert.equal(fs.existsSync(path.join(authDir, 'advertisements.json')), true)
   } finally {
