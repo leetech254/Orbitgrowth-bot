@@ -163,11 +163,40 @@ function imagePayload(content, depth = 0, seen = new Set()) {
   return null
 }
 
+function imageThumbnail(content, depth = 0, seen = new Set()) {
+  if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
+  const thumbnail = content.jpegThumbnail || content.thumbnail
+  if (Buffer.isBuffer(thumbnail) || thumbnail instanceof Uint8Array) return Buffer.from(thumbnail)
+  seen.add(content)
+  for (const value of Object.values(content)) {
+    if (value && typeof value === 'object') {
+      const found = imageThumbnail(value, depth + 1, seen)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+function messageCaption(content, depth = 0, seen = new Set()) {
+  if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return ''
+  if (typeof content.caption === 'string') return content.caption
+  seen.add(content)
+  for (const value of Object.values(content)) {
+    if (value && typeof value === 'object') {
+      const found = messageCaption(value, depth + 1, seen)
+      if (found) return found
+    }
+  }
+  return ''
+}
+
 function mediaFromCommand(message) {
   const direct = imagePayload(message?.message)
   const quoted = imagePayload(quotedContent(message))
   if (direct) return { type: 'image', payload: direct }
   if (quoted) return { type: 'image', payload: quoted }
+  const thumbnail = imageThumbnail(message?.message)
+  if (thumbnail) return { type: 'image', payload: { jpegThumbnail: thumbnail } }
   const chatId = message?.key?.remoteJid
   const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
   const hasTextReplyContext = Boolean(message?.message?.extendedTextMessage?.contextInfo)
@@ -217,7 +246,9 @@ function captionFromCommand(message, fallback = '') {
   // A direct image caption can itself be the command. Do not accidentally
   // save `.advert set 6h` as the advert text when the image is the content.
   const usableDirectCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(directCaption.trim()) ? '' : directCaption
-  return normalize(fallback || usableDirectCaption || quoted?.caption)
+  const genericCaption = normalize(messageCaption(message?.message))
+  const usableGenericCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(genericCaption.trim()) ? '' : genericCaption
+  return normalize(fallback || usableDirectCaption || quoted?.caption || usableGenericCaption)
 }
 
 function captionAfterSeparator(payload, separator) {
@@ -235,6 +266,7 @@ async function saveAdvertMedia(message, groupId) {
   if (!media) return null
   const cached = recentMediaEntryForCommand(message)
   let buffer = cached?.payload === media.payload && cached.bufferPromise ? await cached.bufferPromise : null
+  if (!buffer && Buffer.isBuffer(media.payload?.jpegThumbnail)) buffer = media.payload.jpegThumbnail
   if (!buffer) {
     const chunks = []
     const stream = await downloadContentFromMessage(media.payload, media.type)

@@ -169,6 +169,20 @@ test('image reply recovers from the recent media cache when WhatsApp omits quote
   assert.equal(advert.mediaFromCommand(reply).type, 'image')
 })
 
+test('thumbnail-only image replies remain image adverts and keep their caption', () => {
+  const thumbnail = Buffer.from('jpeg-thumbnail')
+  const reply = {
+    message: {
+      extendedTextMessage: {
+        text: '.advert set 8h',
+        contextInfo: { quotedMessage: { jpegThumbnail: thumbnail, caption: 'Thumbnail caption' } }
+      }
+    }
+  }
+  assert.equal(advert.mediaFromCommand(reply).type, 'image')
+  assert.equal(advert.captionFromCommand(reply), 'Thumbnail caption')
+})
+
 test('owner DM bulk edit updates selected groups and preserves each enabled state', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {
