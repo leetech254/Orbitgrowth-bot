@@ -169,6 +169,20 @@ test('image reply recovers from the recent media cache when WhatsApp omits quote
   assert.equal(advert.mediaFromCommand(reply).type, 'image')
 })
 
+test('image reply recovers the exact cached image by quoted stanza ID', () => {
+  const chatId = '254700000000@s.whatsapp.net'
+  advert.rememberAdvertMediaMessage({
+    key: { remoteJid: chatId, id: 'image-stanza-1', fromMe: true },
+    message: { imageMessage: { caption: 'Stanza campaign image', url: 'https://example.invalid/image' } }
+  })
+  const reply = {
+    key: { remoteJid: '12345@lid' },
+    message: { extendedTextMessage: { text: '.advert set all 8h', contextInfo: { stanzaId: 'image-stanza-1' } } }
+  }
+  assert.equal(advert.mediaFromCommand(reply).type, 'image')
+  assert.equal(advert.captionFromCommand(reply), 'Stanza campaign image')
+})
+
 test('thumbnail-only image replies remain image adverts and keep their caption', () => {
   const thumbnail = Buffer.from('jpeg-thumbnail')
   const reply = {

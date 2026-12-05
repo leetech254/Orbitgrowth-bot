@@ -21,6 +21,7 @@ let activeSocket = null
 let schedulerTimer = null
 const sending = new Set()
 const recentAdvertMedia = new Map()
+const recentAdvertMediaById = new Map()
 let latestAdvertMedia = null
 const RECENT_ADVERT_MEDIA_MAX_AGE_MS = 10 * 60 * 1000
 let storageWarningShown = false
@@ -152,6 +153,19 @@ function quotedContent(message) {
   return findQuotedMessage(message?.message || message)
 }
 
+function findContextInfo(content, depth = 0, seen = new Set()) {
+  if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
+  seen.add(content)
+  if (content.contextInfo && typeof content.contextInfo === 'object') return content.contextInfo
+  for (const value of Object.values(content)) {
+    if (value && typeof value === 'object') {
+      const found = findContextInfo(value, depth + 1, seen)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 function imagePayload(content, depth = 0, seen = new Set()) {
   if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
   if (content.imageMessage && typeof content.imageMessage === 'object') return content.imageMessage
@@ -207,6 +221,9 @@ function mediaFromCommand(message) {
   const thumbnail = imageThumbnail(message?.message)
   if (thumbnail) return { type: 'image', payload: { jpegThumbnail: thumbnail } }
   const chatId = message?.key?.remoteJid
+  const stanzaId = findContextInfo(message?.message)?.stanzaId
+  const byId = stanzaId && (recentAdvertMediaById.get(`${chatId || ''}:${stanzaId}`) || recentAdvertMediaById.get(stanzaId))
+  if (byId && Date.now() - byId.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) return { type: 'image', payload: byId.payload }
   const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
   const hasTextReplyContext = Boolean(message?.message?.extendedTextMessage?.contextInfo)
   if (recent && hasTextReplyContext && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
@@ -243,6 +260,10 @@ function rememberAdvertMediaMessage(message) {
     })().catch(() => null)
     const entry = { payload, bufferPromise, at: Date.now(), chatId }
     if (chatId) recentAdvertMedia.set(chatId, entry)
+    if (message?.key?.id) {
+      recentAdvertMediaById.set(message.key.id, entry)
+      if (chatId) recentAdvertMediaById.set(`${chatId}:${message.key.id}`, entry)
+    }
     latestAdvertMedia = entry
   }
 }
@@ -257,7 +278,9 @@ function captionFromCommand(message, fallback = '') {
   const usableDirectCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(directCaption.trim()) ? '' : directCaption
   const genericCaption = normalize(messageCaption(message?.message))
   const usableGenericCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(genericCaption.trim()) ? '' : genericCaption
-  return normalize(fallback || usableDirectCaption || quoted?.caption || usableGenericCaption)
+  const context = findContextInfo(message?.message)
+  const cached = context?.stanzaId && (recentAdvertMediaById.get(`${message?.key?.remoteJid || ''}:${context.stanzaId}`) || recentAdvertMediaById.get(context.stanzaId))
+  return normalize(fallback || usableDirectCaption || quoted?.caption || cached?.payload?.caption || usableGenericCaption)
 }
 
 function captionAfterSeparator(payload, separator) {
