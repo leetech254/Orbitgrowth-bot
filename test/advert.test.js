@@ -94,6 +94,24 @@ test('advert parser supports multi-character custom prefixes and none', () => {
   assert.deepEqual(advert.parseAdvertCommandText('advert   status', { prefix: 'none' }), { action: 'status', rest: '' })
 })
 
+test('image advert commands detect quoted images through WhatsApp wrappers', () => {
+  const image = { imageMessage: { mimetype: 'image/jpeg', caption: 'Original image caption' } }
+  const message = {
+    message: {
+      ephemeralMessage: {
+        message: {
+          extendedTextMessage: {
+            text: '.advert set all 8h',
+            contextInfo: { quotedMessage: { viewOnceMessage: { message: image } } }
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(advert.mediaFromCommand(message), { type: 'image', payload: image.imageMessage })
+  assert.equal(advert.captionFromCommand(message), 'Original image caption')
+})
+
 test('advert state writes request durable synchronization', () => {
   const previous = global.durableAuthStore
   let syncs = 0

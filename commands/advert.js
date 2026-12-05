@@ -126,12 +126,23 @@ function unwrapMessage(content) {
 }
 
 function quotedContent(message) {
-  const direct = unwrapMessage(message?.message)
-  return direct?.extendedTextMessage?.contextInfo?.quotedMessage
-    || direct?.imageMessage?.contextInfo?.quotedMessage
-    || direct?.videoMessage?.contextInfo?.quotedMessage
-    || direct?.documentMessage?.contextInfo?.quotedMessage
-    || null
+  let current = message?.message || message || null
+  for (let depth = 0; depth < 6 && current; depth += 1) {
+    const direct = unwrapMessage(current)
+    const context = direct?.contextInfo
+      || direct?.extendedTextMessage?.contextInfo
+      || direct?.imageMessage?.contextInfo
+      || direct?.videoMessage?.contextInfo
+      || direct?.documentMessage?.contextInfo
+    if (context?.quotedMessage) return context.quotedMessage
+    const nested = direct?.ephemeralMessage?.message
+      || direct?.viewOnceMessage?.message
+      || direct?.viewOnceMessageV2?.message
+      || direct?.viewOnceMessageV2Extension?.message
+    if (!nested || nested === current) break
+    current = nested
+  }
+  return null
 }
 
 function mediaFromCommand(message) {
@@ -743,9 +754,6 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
     const bulkSpec = bulkTarget.toLowerCase() === 'all' || bulkTarget.includes(',')
     if (bulkSpec && bulkCommands.includes(bulkAction)) {
       try {
-        if (['set', 'configure', 'add', 'edit'].includes(bulkAction)) {
-          await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
-        }
         const localAllAction = bulkTarget.toLowerCase() === 'all'
           && ['on', 'start', 'resume', 'off', 'stop', 'pause', 'status', 'now', 'send', 'clear', 'delete', 'remove'].includes(bulkAction)
         const targets = localAllAction ? configuredAdvertTargets(state) : await resolveAdvertTargets(sock, bulkTarget)
@@ -762,11 +770,13 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const hasMedia = Boolean(mediaFromCommand(message))
           if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set all 6h | Your advert text` or `.advert set 1,3 6h | Your advert text`.')
           if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
+          if (!advertText && !hasMedia) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
+          await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
           let media = null
           if (hasMedia) {
             try { media = await saveAdvertMedia(message, 'broadcast') } catch (error) { return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
           }
-          if (!advertText && !media) return reply(sock, chatId, message, '❌ Add advert text or reply to an image.')
+          if (!advertText && !media) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
           const oldMedia = []
           for (const groupId of targetIds) {
             const current = state.groups[groupId]
