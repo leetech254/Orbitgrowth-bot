@@ -789,6 +789,7 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const hasMedia = Boolean(mediaFromCommand(message))
           if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set all 6h | Your advert text` or `.advert set 1,3 6h | Your advert text`.')
           if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
+          if (separator < 0 && advertText && !hasMedia && quotedContent(message)) return reply(sock, chatId, message, '❌ I found the quoted caption but could not access the image data. Please resend the image, then reply to it with `.advert set all 8h` so it is saved as an image advert.')
           if (!advertText && !hasMedia) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
           await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
           let media = null
@@ -805,7 +806,9 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           }
           const saved = saveState(state)
           if (saved) removeUnusedAdvertMedia(state, oldMedia)
+          const contentType = advertContentType({ message: advertText, media })
           return replyInteractive(sock, chatId, message, `${saved ? '✅' : '⚠️'} One advert ${saved ? (bulkAction === 'edit' ? 'updated' : 'saved') : 'prepared but not persisted'} for *${targetLabel}*.
+Content: *${contentType}*
 ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".advert on ${bulkTarget}" to enable it.`}`, [{ id: `.advert on ${bulkTarget}`, label: `Enable ${bulkTarget}` }, { id: `.advert status ${bulkTarget}`, label: 'View status' }])
         }
         if (['clear', 'delete', 'remove'].includes(bulkAction)) {
@@ -1032,6 +1035,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     const intervalMs = parseInterval(separator < 0 ? payload : payload.slice(0, separator))
     const advertText = separator < 0 ? captionFromCommand(message) : captionAfterSeparator(payload, separator)
     const hasMedia = Boolean(mediaFromCommand(message))
+    if (separator < 0 && advertText && !hasMedia && quotedContent(message)) return reply(sock, chatId, message, '❌ I found the quoted caption but could not access the image data. Please resend the image, then reply to it with `.advert set 8h` so it is saved as an image advert.')
     if (separator < 0 && !hasMedia) return reply(sock, chatId, message, 'Usage: `.advert set 6h | Your advert text`\nOr reply to an image with `.advert set 6h` to schedule the image.\nInterval must be between 10m and 30d.')
     if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use 10m–30d, for example `30m`, `6h`, or `2d`.')
     if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
@@ -1054,7 +1058,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
       updatedAt: Date.now()
     }
     saveState(state)
-    return reply(sock, chatId, message, `✅ Advert saved for *${advertGroupName(state.groups[chatId])}* and is currently *OFF*.\nInterval: *${formatInterval(intervalMs)}*\nUse ".advert on" to start sending, or ".advert status" to review it.`)
+    return reply(sock, chatId, message, `✅ Advert saved for *${advertGroupName(state.groups[chatId])}* and is currently *OFF*.\nContent: *${advertContentType(state.groups[chatId])}*\nInterval: *${formatInterval(intervalMs)}*\nUse ".advert on" to start sending, or ".advert status" to review it.`)
   }
   return reply(sock, chatId, message, advertHelp(context))
 }
