@@ -276,12 +276,15 @@ async function saveAdvertMedia(message, groupId) {
   const cached = recentMediaEntryForCommand(message)
   const quoted = quotedContent(message)
   const samePayload = cached?.payload === media.payload
-  const sameChatQuoted = Boolean(quoted && cached?.chatId && cached.chatId === message?.key?.remoteJid)
+  // WhatsApp can represent the same owner chat with a phone JID in one
+  // update and a LID in another. The command is owner-only and the cache is
+  // short-lived, so a quoted reply is sufficient to associate these bytes.
+  const recentQuotedMedia = Boolean(quoted && cached?.bufferPromise)
   // A quoted image may contain only a partial protobuf payload after WhatsApp
   // has evicted the original media fields. If the owner image was cached from
   // the original self-message, prefer those bytes even when the quoted object
   // is not the same JavaScript reference.
-  let buffer = (samePayload || sameChatQuoted) && cached?.bufferPromise ? await cached.bufferPromise : null
+  let buffer = (samePayload || recentQuotedMedia) && cached?.bufferPromise ? await cached.bufferPromise : null
   if (!buffer && Buffer.isBuffer(media.payload?.jpegThumbnail)) buffer = media.payload.jpegThumbnail
   if (!buffer) {
     const chunks = []
