@@ -239,6 +239,21 @@ function recentMediaEntryForCommand(message) {
   return recent && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS ? recent : null
 }
 
+function advertMediaDiagnostics(message) {
+  const context = findContextInfo(message?.message)
+  const quoted = quotedContent(message)
+  const chatId = String(message?.key?.remoteJid || '')
+  const stanzaId = String(context?.stanzaId || '')
+  const byId = stanzaId && (recentAdvertMediaById.get(`${chatId}:${stanzaId}`) || recentAdvertMediaById.get(stanzaId))
+  const recent = recentMediaEntryForCommand(message)
+  return `id=${String(message?.key?.id || 'none').slice(0, 32)} chat=${chatId.slice(-24) || 'none'} fromMe=${message?.key?.fromMe === true} context=${Boolean(context)} stanza=${Boolean(stanzaId)} directImage=${Boolean(imagePayload(message?.message))} quotedImage=${Boolean(imagePayload(quoted))} thumbnail=${Boolean(imageThumbnail(message?.message))} stanzaCache=${Boolean(byId)} recentCache=${Boolean(recent)}`
+}
+
+function logAdvertMediaIssue(message, reason, error = null) {
+  const suffix = error ? ` error=${String(error.message || error).slice(0, 180)}` : ''
+  console.warn(`[advert] media ${reason}; ${advertMediaDiagnostics(message)}${suffix}`)
+}
+
 function rememberAdvertMediaMessage(message) {
   const payload = imagePayload(message?.message)
   const chatId = message?.key?.remoteJid
@@ -260,7 +275,10 @@ function rememberAdvertMediaMessage(message) {
       }
       if (!buffer.length || buffer.length > MAX_ADVERT_IMAGE_BYTES) throw new Error('image is empty or larger than 25 MB')
       return buffer
-    })().catch(() => null)
+    })().catch((error) => {
+      logAdvertMediaIssue(message, 'original image download failed', error)
+      return null
+    })
     const entry = { payload, bufferPromise, at: Date.now(), chatId }
     if (message?.key?.fromMe === true && chatId) recentAdvertMedia.set(chatId, entry)
     if (message?.key?.id) {
@@ -912,12 +930,12 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const hasMedia = Boolean(mediaFromCommand(message))
           if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set all 6h | Your advert text` or `.advert set 1,3 6h | Your advert text`.')
           if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
-          if (separator < 0 && advertText && !hasMedia) return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set all 8h` so it is saved as an image advert.')
-          if (!advertText && !hasMedia) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
+          if (separator < 0 && advertText && !hasMedia) { logAdvertMediaIssue(message, 'caption received but no image payload'); return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set all 8h` so it is saved as an image advert.') }
+          if (!advertText && !hasMedia) { logAdvertMediaIssue(message, 'bulk command has no image or caption'); return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.') }
           await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
           let media = null
           if (hasMedia) {
-            try { media = await saveAdvertMedia(message, 'broadcast') } catch (error) { return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
+            try { media = await saveAdvertMedia(message, 'broadcast') } catch (error) { logAdvertMediaIssue(message, 'bulk image save failed', error); return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
           }
           if (!advertText && !media) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
           const oldMedia = []
@@ -1003,7 +1021,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
             if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
             let media = current?.media || null
             if (hasMedia) {
-              try { media = await saveAdvertMedia(message, groupId) } catch (error) { return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
+              try { media = await saveAdvertMedia(message, groupId) } catch (error) { logAdvertMediaIssue(message, 'selected-group image save failed', error); return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`) }
             }
             if (!advertText && !media) return reply(sock, chatId, message, '❌ Add advert text or reply to an image.')
             state.groups[groupId] = { enabled: dmAction === 'edit' ? current?.enabled === true : false, intervalMs, message: advertText || '', media, groupName: target.subject || current?.groupName || null, nextAt: Date.now() + intervalMs, sentCount: Number(current?.sentCount || 0), updatedAt: Date.now() }
@@ -1158,13 +1176,14 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     const intervalMs = parseInterval(separator < 0 ? payload : payload.slice(0, separator))
     const advertText = separator < 0 ? captionFromCommand(message) : captionAfterSeparator(payload, separator)
     const hasMedia = Boolean(mediaFromCommand(message))
-    if (separator < 0 && advertText && !hasMedia) return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set 8h` so it is saved as an image advert.')
-    if (separator < 0 && !hasMedia) return reply(sock, chatId, message, 'Usage: `.advert set 6h | Your advert text`\nOr reply to an image with `.advert set 6h` to schedule the image.\nInterval must be between 10m and 30d.')
+    if (separator < 0 && advertText && !hasMedia) { logAdvertMediaIssue(message, 'caption received but no image payload'); return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set 8h` so it is saved as an image advert.') }
+    if (separator < 0 && !hasMedia) { logAdvertMediaIssue(message, 'single-group command has no image or caption'); return reply(sock, chatId, message, 'Usage: `.advert set 6h | Your advert text`\nOr reply to an image with `.advert set 6h` to schedule the image.\nInterval must be between 10m and 30d.') }
     if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use 10m–30d, for example `30m`, `6h`, or `2d`.')
     if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
     let media = current?.media || null
     if (hasMedia) {
       try { media = await saveAdvertMedia(message, chatId) } catch (error) {
+        logAdvertMediaIssue(message, 'single-group image save failed', error)
         return reply(sock, chatId, message, `❌ Could not save the advert image: ${error.message || error}`)
       }
     }
