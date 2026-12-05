@@ -10,7 +10,7 @@ const { cleanupStorage } = require('./lib/storageCleanup')
 const { createPairingServer } = require('./lib/pairingServer')
 const { handleBotControlCommand } = require('./lib/botControl')
 const { orbitGrowthSettings } = require('./lib/orbitGrowthSettings')
-const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler } = require('./commands/advert')
+const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler, rememberAdvertMediaMessage } = require('./commands/advert')
 const { orbitGrowthCommand } = require('./commands/orbitGrowth')
 const { CHANNEL_LINKS, createChannelAutomation } = require('./lib/channelAutomation')
 
@@ -513,6 +513,7 @@ async function start() {
     if (!['notify', 'append'].includes(type)) return
     for (const message of messages || []) {
       if (!message?.message || remember(message.key?.id)) continue
+      rememberAdvertMediaMessage(message)
       const rawText = textOf(message).trim()
       const prefix = configuredCommandPrefix()
       const ownerControl = message.key?.fromMe === true && isOwner(sock, message) && isOwnerControlText(rawText, prefix)

@@ -20,6 +20,8 @@ const STORAGE_PRESSURE_COOLDOWN_MS = 30 * 60 * 1000
 let activeSocket = null
 let schedulerTimer = null
 const sending = new Set()
+const recentAdvertMedia = new Map()
+const RECENT_ADVERT_MEDIA_MAX_AGE_MS = 10 * 60 * 1000
 let storageWarningShown = false
 let storagePressureUntil = 0
 let storagePressureLoggedAt = 0
@@ -165,7 +167,19 @@ function mediaFromCommand(message) {
   const quoted = imagePayload(quotedContent(message))
   if (direct) return { type: 'image', payload: direct }
   if (quoted) return { type: 'image', payload: quoted }
+  const chatId = message?.key?.remoteJid
+  const recent = chatId ? recentAdvertMedia.get(chatId) : null
+  const hasTextReplyContext = Boolean(message?.message?.extendedTextMessage?.contextInfo)
+  if (recent && hasTextReplyContext && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
+    return { type: 'image', payload: recent.payload }
+  }
   return null
+}
+
+function rememberAdvertMediaMessage(message) {
+  const payload = imagePayload(message?.message)
+  const chatId = message?.key?.remoteJid
+  if (payload && chatId) recentAdvertMedia.set(chatId, { payload, at: Date.now() })
 }
 
 function captionFromCommand(message, fallback = '') {
@@ -1070,6 +1084,7 @@ module.exports = {
   parseInterval,
   parseAdvertCommandText,
   mediaFromCommand,
+  rememberAdvertMediaMessage,
   captionFromCommand,
   loadState,
   saveState,

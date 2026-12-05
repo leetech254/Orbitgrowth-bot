@@ -156,6 +156,19 @@ test('image replies survive an unknown WhatsApp wrapper shape', () => {
   assert.equal(advert.captionFromCommand(message), 'Large campaign image')
 })
 
+test('image reply recovers from the recent media cache when WhatsApp omits quoted payload data', () => {
+  const chatId = '254700000000@s.whatsapp.net'
+  advert.rememberAdvertMediaMessage({
+    key: { remoteJid: chatId, id: 'image-1' },
+    message: { imageMessage: { caption: 'Cached campaign image', url: 'https://example.invalid/image' } }
+  })
+  const reply = {
+    key: { remoteJid: chatId },
+    message: { extendedTextMessage: { text: '.advert set all 8h', contextInfo: {} } }
+  }
+  assert.equal(advert.mediaFromCommand(reply).type, 'image')
+})
+
 test('owner DM bulk edit updates selected groups and preserves each enabled state', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {
