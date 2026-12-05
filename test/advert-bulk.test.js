@@ -138,6 +138,24 @@ test('image replies work through nested wrappers and command captions with extra
   assert.equal(advert.captionFromCommand(directCommandImage), '')
 })
 
+test('image replies survive an unknown WhatsApp wrapper shape', () => {
+  const message = {
+    message: {
+      vendorWrapper: {
+        contextInfo: {
+          quotedMessage: {
+            anotherWrapper: {
+              imageMessage: { caption: 'Large campaign image' }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(advert.mediaFromCommand(message).type, 'image')
+  assert.equal(advert.captionFromCommand(message), 'Large campaign image')
+})
+
 test('owner DM bulk edit updates selected groups and preserves each enabled state', async () => {
   const original = fs.existsSync(advert.SETTINGS_PATH) ? fs.readFileSync(advert.SETTINGS_PATH) : null
   try {

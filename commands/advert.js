@@ -13,6 +13,7 @@ const outboundQueue = require('../lib/outboundQueue')
 const SETTINGS_PATH = path.join(resolveAuthDir(process.env), 'advertisements.json')
 const MIN_INTERVAL_MS = 10 * 60 * 1000
 const MAX_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000
+const MAX_ADVERT_IMAGE_BYTES = 25 * 1024 * 1024
 const TICK_MS = 60 * 1000
 const DEFAULT_DAILY_MESSAGE = '📢 Orbit Growth is available. Contact us for support and updates.'
 const STORAGE_PRESSURE_COOLDOWN_MS = 30 * 60 * 1000
@@ -145,15 +146,18 @@ function quotedContent(message) {
   return null
 }
 
-function imagePayload(content, depth = 0) {
-  if (!content || depth > 8 || typeof content !== 'object') return null
-  if (content.imageMessage) return content.imageMessage
-  const nested = content.message
-    || content.ephemeralMessage?.message
-    || content.viewOnceMessage?.message
-    || content.viewOnceMessageV2?.message
-    || content.viewOnceMessageV2Extension?.message
-  return nested && nested !== content ? imagePayload(nested, depth + 1) : null
+function imagePayload(content, depth = 0, seen = new Set()) {
+  if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
+  if (content.imageMessage && typeof content.imageMessage === 'object') return content.imageMessage
+  seen.add(content)
+  for (const [key, value] of Object.entries(content)) {
+    if (key === 'imageMessage' || key === 'jpegThumbnail' || key === 'thumbnail') continue
+    if (value && typeof value === 'object') {
+      const found = imagePayload(value, depth + 1, seen)
+      if (found) return found
+    }
+  }
+  return null
 }
 
 function mediaFromCommand(message) {
@@ -192,7 +196,7 @@ async function saveAdvertMedia(message, groupId) {
   const stream = await downloadContentFromMessage(media.payload, media.type)
   for await (const chunk of stream) chunks.push(chunk)
   const buffer = Buffer.concat(chunks)
-  if (!buffer.length || buffer.length > 10 * 1024 * 1024) throw new Error('image is empty or larger than 10 MB')
+  if (!buffer.length || buffer.length > MAX_ADVERT_IMAGE_BYTES) throw new Error(`image is empty or larger than ${MAX_ADVERT_IMAGE_BYTES / (1024 * 1024)} MB`)
   const filename = `advert-${crypto.createHash('sha1').update(groupId).digest('hex').slice(0, 12)}-${Date.now()}.jpg`
   ensureDir()
   const target = path.join(path.dirname(SETTINGS_PATH), filename)
