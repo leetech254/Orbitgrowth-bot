@@ -241,9 +241,11 @@ function recentMediaEntryForCommand(message) {
 function rememberAdvertMediaMessage(message) {
   const payload = imagePayload(message?.message)
   const chatId = message?.key?.remoteJid
-  // Only cache owner/self-chat images. Customer media must never become a
-  // later owner advert by accident.
-  if (payload && message?.key?.fromMe === true) {
+  // Keep an exact stanza index for both incoming and outgoing images. An
+  // owner message sent from another linked phone can arrive with fromMe=false,
+  // but a later owner-only advert command can still quote it safely. The
+  // generic recent-image fallback remains restricted to fromMe messages.
+  if (payload) {
     const bufferPromise = (async () => {
       let buffer = null
       try {
@@ -259,12 +261,12 @@ function rememberAdvertMediaMessage(message) {
       return buffer
     })().catch(() => null)
     const entry = { payload, bufferPromise, at: Date.now(), chatId }
-    if (chatId) recentAdvertMedia.set(chatId, entry)
+    if (message?.key?.fromMe === true && chatId) recentAdvertMedia.set(chatId, entry)
     if (message?.key?.id) {
       recentAdvertMediaById.set(message.key.id, entry)
       if (chatId) recentAdvertMediaById.set(`${chatId}:${message.key.id}`, entry)
     }
-    latestAdvertMedia = entry
+    if (message?.key?.fromMe === true) latestAdvertMedia = entry
   }
 }
 
