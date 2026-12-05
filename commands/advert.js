@@ -129,24 +129,27 @@ function unwrapMessage(content) {
   return current
 }
 
-function quotedContent(message) {
-  let current = message?.message || message || null
-  for (let depth = 0; depth < 6 && current; depth += 1) {
-    const direct = unwrapMessage(current)
-    const context = direct?.contextInfo
-      || direct?.extendedTextMessage?.contextInfo
-      || direct?.imageMessage?.contextInfo
-      || direct?.videoMessage?.contextInfo
-      || direct?.documentMessage?.contextInfo
-    if (context?.quotedMessage) return context.quotedMessage
-    const nested = direct?.ephemeralMessage?.message
-      || direct?.viewOnceMessage?.message
-      || direct?.viewOnceMessageV2?.message
-      || direct?.viewOnceMessageV2Extension?.message
-    if (!nested || nested === current) break
-    current = nested
+function findQuotedMessage(content, depth = 0, seen = new Set()) {
+  if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
+  seen.add(content)
+  const direct = unwrapMessage(content)
+  if (direct && direct !== content) {
+    const found = findQuotedMessage(direct, depth + 1, seen)
+    if (found) return found
+  }
+  if (content.contextInfo?.quotedMessage) return content.contextInfo.quotedMessage
+  if (direct?.contextInfo?.quotedMessage) return direct.contextInfo.quotedMessage
+  for (const value of Object.values(content)) {
+    if (value && typeof value === 'object') {
+      const found = findQuotedMessage(value, depth + 1, seen)
+      if (found) return found
+    }
   }
   return null
+}
+
+function quotedContent(message) {
+  return findQuotedMessage(message?.message || message)
 }
 
 function imagePayload(content, depth = 0, seen = new Set()) {
@@ -167,6 +170,12 @@ function imageThumbnail(content, depth = 0, seen = new Set()) {
   if (!content || depth > 12 || typeof content !== 'object' || seen.has(content)) return null
   const thumbnail = content.jpegThumbnail || content.thumbnail
   if (Buffer.isBuffer(thumbnail) || thumbnail instanceof Uint8Array) return Buffer.from(thumbnail)
+  if (typeof thumbnail === 'string' && thumbnail.trim()) {
+    try {
+      const decoded = Buffer.from(thumbnail, 'base64')
+      if (decoded.length) return decoded
+    } catch (_) {}
+  }
   seen.add(content)
   for (const value of Object.values(content)) {
     if (value && typeof value === 'object') {
@@ -265,7 +274,14 @@ async function saveAdvertMedia(message, groupId) {
   const media = mediaFromCommand(message)
   if (!media) return null
   const cached = recentMediaEntryForCommand(message)
-  let buffer = cached?.payload === media.payload && cached.bufferPromise ? await cached.bufferPromise : null
+  const quoted = quotedContent(message)
+  const samePayload = cached?.payload === media.payload
+  const sameChatQuoted = Boolean(quoted && cached?.chatId && cached.chatId === message?.key?.remoteJid)
+  // A quoted image may contain only a partial protobuf payload after WhatsApp
+  // has evicted the original media fields. If the owner image was cached from
+  // the original self-message, prefer those bytes even when the quoted object
+  // is not the same JavaScript reference.
+  let buffer = (samePayload || sameChatQuoted) && cached?.bufferPromise ? await cached.bufferPromise : null
   if (!buffer && Buffer.isBuffer(media.payload?.jpegThumbnail)) buffer = media.payload.jpegThumbnail
   if (!buffer) {
     const chunks = []
