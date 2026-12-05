@@ -3,7 +3,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys')
+const { downloadContentFromMessage, downloadMediaMessage } = require('@whiskeysockets/baileys')
 const { resolveAuthDir } = require('../lib/storagePaths')
 const { resolveGroupTarget, fetchParticipatingGroups, normalizeGroupJid } = require('../lib/groupTarget')
 const outboundQueue = require('../lib/outboundQueue')
@@ -190,10 +190,16 @@ function rememberAdvertMediaMessage(message) {
   // later owner advert by accident.
   if (payload && message?.key?.fromMe === true) {
     const bufferPromise = (async () => {
-      const chunks = []
-      const stream = await downloadContentFromMessage(payload, 'image')
-      for await (const chunk of stream) chunks.push(chunk)
-      const buffer = Buffer.concat(chunks)
+      let buffer = null
+      try {
+        buffer = await downloadMediaMessage(message, 'buffer', {})
+      } catch (_) {}
+      if (!Buffer.isBuffer(buffer) || !buffer.length) {
+        const chunks = []
+        const stream = await downloadContentFromMessage(payload, 'image')
+        for await (const chunk of stream) chunks.push(chunk)
+        buffer = Buffer.concat(chunks)
+      }
       if (!buffer.length || buffer.length > MAX_ADVERT_IMAGE_BYTES) throw new Error('image is empty or larger than 25 MB')
       return buffer
     })().catch(() => null)
@@ -828,7 +834,7 @@ async function advertCommand(sock, chatId, message, userMessage, context = {}) {
           const hasMedia = Boolean(mediaFromCommand(message))
           if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use `.advert set all 6h | Your advert text` or `.advert set 1,3 6h | Your advert text`.')
           if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
-          if (separator < 0 && advertText && !hasMedia && quotedContent(message)) return reply(sock, chatId, message, '❌ I found the quoted caption but could not access the image data. Please resend the image, then reply to it with `.advert set all 8h` so it is saved as an image advert.')
+          if (separator < 0 && advertText && !hasMedia) return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set all 8h` so it is saved as an image advert.')
           if (!advertText && !hasMedia) return reply(sock, chatId, message, '❌ Reply to an image or add advert text, for example `.advert set all 8h | Your caption`.')
           await reply(sock, chatId, message, `⏳ Preparing advert configuration for ${bulkTarget.toLowerCase() === 'all' ? 'all groups' : 'the selected groups'}...`)
           let media = null
@@ -1074,7 +1080,7 @@ ${bulkAction === 'edit' ? 'Existing ON/OFF states were preserved.' : `Use ".adve
     const intervalMs = parseInterval(separator < 0 ? payload : payload.slice(0, separator))
     const advertText = separator < 0 ? captionFromCommand(message) : captionAfterSeparator(payload, separator)
     const hasMedia = Boolean(mediaFromCommand(message))
-    if (separator < 0 && advertText && !hasMedia && quotedContent(message)) return reply(sock, chatId, message, '❌ I found the quoted caption but could not access the image data. Please resend the image, then reply to it with `.advert set 8h` so it is saved as an image advert.')
+    if (separator < 0 && advertText && !hasMedia) return reply(sock, chatId, message, '❌ I received the image caption but not usable image bytes. Please resend the image, wait for it to finish uploading, then reply to it with `.advert set 8h` so it is saved as an image advert.')
     if (separator < 0 && !hasMedia) return reply(sock, chatId, message, 'Usage: `.advert set 6h | Your advert text`\nOr reply to an image with `.advert set 6h` to schedule the image.\nInterval must be between 10m and 30d.')
     if (!intervalMs) return reply(sock, chatId, message, '❌ Invalid interval. Use 10m–30d, for example `30m`, `6h`, or `2d`.')
     if (advertText.length > 2000) return reply(sock, chatId, message, '❌ Advert caption must not exceed 2000 characters.')
