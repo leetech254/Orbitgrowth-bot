@@ -21,6 +21,7 @@ let activeSocket = null
 let schedulerTimer = null
 const sending = new Set()
 const recentAdvertMedia = new Map()
+let latestAdvertMedia = null
 const RECENT_ADVERT_MEDIA_MAX_AGE_MS = 10 * 60 * 1000
 let storageWarningShown = false
 let storagePressureUntil = 0
@@ -168,7 +169,7 @@ function mediaFromCommand(message) {
   if (direct) return { type: 'image', payload: direct }
   if (quoted) return { type: 'image', payload: quoted }
   const chatId = message?.key?.remoteJid
-  const recent = chatId ? recentAdvertMedia.get(chatId) : null
+  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
   const hasTextReplyContext = Boolean(message?.message?.extendedTextMessage?.contextInfo)
   if (recent && hasTextReplyContext && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS) {
     return { type: 'image', payload: recent.payload }
@@ -176,10 +177,30 @@ function mediaFromCommand(message) {
   return null
 }
 
+function recentMediaEntryForCommand(message) {
+  const chatId = message?.key?.remoteJid
+  const recent = (chatId ? recentAdvertMedia.get(chatId) : null) || latestAdvertMedia
+  return recent && Date.now() - recent.at <= RECENT_ADVERT_MEDIA_MAX_AGE_MS ? recent : null
+}
+
 function rememberAdvertMediaMessage(message) {
   const payload = imagePayload(message?.message)
   const chatId = message?.key?.remoteJid
-  if (payload && chatId) recentAdvertMedia.set(chatId, { payload, at: Date.now() })
+  // Only cache owner/self-chat images. Customer media must never become a
+  // later owner advert by accident.
+  if (payload && message?.key?.fromMe === true) {
+    const bufferPromise = (async () => {
+      const chunks = []
+      const stream = await downloadContentFromMessage(payload, 'image')
+      for await (const chunk of stream) chunks.push(chunk)
+      const buffer = Buffer.concat(chunks)
+      if (!buffer.length || buffer.length > MAX_ADVERT_IMAGE_BYTES) throw new Error('image is empty or larger than 25 MB')
+      return buffer
+    })().catch(() => null)
+    const entry = { payload, bufferPromise, at: Date.now(), chatId }
+    if (chatId) recentAdvertMedia.set(chatId, entry)
+    latestAdvertMedia = entry
+  }
 }
 
 function captionFromCommand(message, fallback = '') {
@@ -206,10 +227,14 @@ function textAfterFirstToken(value) {
 async function saveAdvertMedia(message, groupId) {
   const media = mediaFromCommand(message)
   if (!media) return null
-  const chunks = []
-  const stream = await downloadContentFromMessage(media.payload, media.type)
-  for await (const chunk of stream) chunks.push(chunk)
-  const buffer = Buffer.concat(chunks)
+  const cached = recentMediaEntryForCommand(message)
+  let buffer = cached?.payload === media.payload && cached.bufferPromise ? await cached.bufferPromise : null
+  if (!buffer) {
+    const chunks = []
+    const stream = await downloadContentFromMessage(media.payload, media.type)
+    for await (const chunk of stream) chunks.push(chunk)
+    buffer = Buffer.concat(chunks)
+  }
   if (!buffer.length || buffer.length > MAX_ADVERT_IMAGE_BYTES) throw new Error(`image is empty or larger than ${MAX_ADVERT_IMAGE_BYTES / (1024 * 1024)} MB`)
   const filename = `advert-${crypto.createHash('sha1').update(groupId).digest('hex').slice(0, 12)}-${Date.now()}.jpg`
   ensureDir()

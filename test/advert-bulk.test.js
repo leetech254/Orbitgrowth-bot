@@ -159,7 +159,7 @@ test('image replies survive an unknown WhatsApp wrapper shape', () => {
 test('image reply recovers from the recent media cache when WhatsApp omits quoted payload data', () => {
   const chatId = '254700000000@s.whatsapp.net'
   advert.rememberAdvertMediaMessage({
-    key: { remoteJid: chatId, id: 'image-1' },
+    key: { remoteJid: chatId, id: 'image-1', fromMe: true },
     message: { imageMessage: { caption: 'Cached campaign image', url: 'https://example.invalid/image' } }
   })
   const reply = {
