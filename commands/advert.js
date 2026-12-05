@@ -145,23 +145,34 @@ function quotedContent(message) {
   return null
 }
 
+function imagePayload(content, depth = 0) {
+  if (!content || depth > 8 || typeof content !== 'object') return null
+  if (content.imageMessage) return content.imageMessage
+  const nested = content.message
+    || content.ephemeralMessage?.message
+    || content.viewOnceMessage?.message
+    || content.viewOnceMessageV2?.message
+    || content.viewOnceMessageV2Extension?.message
+  return nested && nested !== content ? imagePayload(nested, depth + 1) : null
+}
+
 function mediaFromCommand(message) {
-  const direct = unwrapMessage(message?.message)
-  const quoted = unwrapMessage(quotedContent(message))
-  if (direct?.imageMessage) return { type: 'image', payload: direct.imageMessage }
-  if (quoted?.imageMessage) return { type: 'image', payload: quoted.imageMessage }
+  const direct = imagePayload(message?.message)
+  const quoted = imagePayload(quotedContent(message))
+  if (direct) return { type: 'image', payload: direct }
+  if (quoted) return { type: 'image', payload: quoted }
   return null
 }
 
 function captionFromCommand(message, fallback = '') {
-  const direct = unwrapMessage(message?.message)
-  const quoted = unwrapMessage(quotedContent(message))
+  const direct = imagePayload(message?.message)
+  const quoted = imagePayload(quotedContent(message))
   const normalize = (value) => String(value || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-  const directCaption = normalize(direct?.imageMessage?.caption)
+  const directCaption = normalize(direct?.caption)
   // A direct image caption can itself be the command. Do not accidentally
   // save `.advert set 6h` as the advert text when the image is the content.
   const usableDirectCaption = /^(?:[^\w\s]{0,3}\s*)?advert(?:\s|$)/i.test(directCaption.trim()) ? '' : directCaption
-  return normalize(fallback || usableDirectCaption || quoted?.imageMessage?.caption)
+  return normalize(fallback || usableDirectCaption || quoted?.caption)
 }
 
 function captionAfterSeparator(payload, separator) {
