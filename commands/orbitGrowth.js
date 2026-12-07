@@ -735,13 +735,22 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     if (!settings.isEnabled()) return replyCustomer('🕒 Orbit Growth automatic support is temporarily paused. Please try again later or contact support through the Orbit Growth website.')
     const answer = faqResponse(rest.toLowerCase(), parsed.detail?.question || '')
     const category = rest.toLowerCase()
+    const originalQuestion = String(parsed.detail?.question || userMessage || '').replace(/\s+/g, ' ').trim()
     if (['welcome', 'thanks', 'acknowledgement'].includes(category)) answer.text = greetingResponses(settings)[category]
-    if (category === 'pricing') answer.text = await liveServicePricing(parsed.detail?.question || userMessage) || answer.text
+    if (category === 'pricing') answer.text = await liveServicePricing(originalQuestion) || answer.text
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
+      : category === 'pricing'
+        ? 'I can still check current service prices. Ask for a specific service, for example: “What is the price for TikTok likes?”'
       : 'I can still help. Reply with an order ID or ask about delivery, payment, refunds, cancellation, pricing, or security.'
-    const response = customerReplyText(chatId, `faq:${rest.toLowerCase()}`, answer.text, repeatText)
+    // Different pricing questions must not suppress one another. Keep the
+    // cooldown for the exact same question so accidental WhatsApp retries do
+    // not produce duplicate replies.
+    const replyTopic = category === 'pricing'
+      ? `faq:pricing:${originalQuestion.toLowerCase()}`
+      : `faq:${rest.toLowerCase()}`
+    const response = customerReplyText(chatId, replyTopic, answer.text, repeatText)
     const result = await replyCustomer(response.text)
     if (result !== null) response.commit()
     return result

@@ -524,6 +524,36 @@ test('price questions fall back to the catalog link when live pricing is unavail
   })
 })
 
+test('TikTok likes and YouTube views price questions stay query-specific', async () => {
+  await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key', ORBIT_GROWTH_API_URL: 'https://orbitgrowth.leetec.online' }, async () => {
+    const originalFetch = global.fetch
+    global.fetch = async () => fakeResponse({ services: [
+      { name: 'TikTok Likes', platform: 'TikTok', rate: '220', currency: 'KES', min: 100, max: 50000 },
+      { name: 'YouTube Views', platform: 'YouTube', rate: '310', currency: 'KES', min: 1000, max: 1000000 },
+      { name: 'Instagram Followers', platform: 'Instagram', rate: '150', currency: 'KES' }
+    ] })
+    try {
+      const jid = '254700000005@s.whatsapp.net'
+      const message = { key: { remoteJid: jid }, message: { conversation: '' } }
+      const sock = fakeSocket()
+
+      for (const [question, expected, excluded] of [
+        ['What is the price for TikTok likes?', [/TikTok Likes/, /KES 220/, /100–50000/], /YouTube Views/],
+        ['How much are YouTube views?', [/YouTube Views/, /KES 310/, /1000–1000000/], /TikTok Likes/]
+      ]) {
+        message.message.conversation = question
+        await orbit.orbitGrowthCommand(sock, jid, message, question, { isGroup: false, prefix: '.' })
+        const text = sock.sent.at(-1).payload.text
+        for (const pattern of expected) assert.match(text, pattern)
+        assert.doesNotMatch(text, excluded)
+        assert.doesNotMatch(text, /support ticket|I can still help\. Reply with an order ID/i)
+      }
+    } finally {
+      global.fetch = originalFetch
+    }
+  })
+})
+
 test('customer can privately look up an order by ID and receives a concise, privacy-conscious response', async () => {
   await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key', ORBIT_GROWTH_API_URL: 'https://orbitgrowth.leetec.online' }, async () => {
     const originalFetch = global.fetch
