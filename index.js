@@ -694,7 +694,10 @@ async function start() {
         pairingMode: pairingServer?.getMode?.(),
         authDir
       })
-      if (controlled && owner && !isGroup && isOwnerControlText(rawText, prefix)) runtime.lastOwnerCommandRoute = 'control'
+      if (controlled && owner && !isGroup && isOwnerControlText(rawText, prefix)) {
+        runtime.lastOwnerCommandRoute = 'control'
+        logger.info({ command: rawText.split(/\s+/, 1)[0], route: 'control' }, 'Owner command routed')
+      }
       if (controlled) continue
       if (owner && /^advert(?=\s|$)/i.test(rawText) && !isAdvertCommand(rawText, prefix)) {
         const advertCommand = prefix ? `${prefix}advert` : 'advert'
@@ -703,11 +706,17 @@ async function start() {
       }
       if (isAdvertCommand(rawText, prefix)) {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
-        if (!isGroup) runtime.lastOwnerCommandRoute = 'advert'
+        if (!isGroup) {
+          runtime.lastOwnerCommandRoute = 'advert'
+          logger.info({ command: rawText.split(/\s+/, 1)[0], route: 'advert' }, 'Owner command routed')
+        }
         await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
       }
       if (!isGroup) {
-        if (owner && isOwnerControlText(rawText, prefix)) runtime.lastOwnerCommandRoute = 'orbit-growth'
+        if (owner && isOwnerControlText(rawText, prefix)) {
+          runtime.lastOwnerCommandRoute = 'orbit-growth'
+          logger.info({ command: rawText.split(/\s+/, 1)[0], route: 'orbit-growth' }, 'Owner command routed')
+        }
         await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS, ownerChatId: ownerChatId(sock) }).catch(error => {
           if (owner) runtime.lastOwnerCommandRoute = 'error'
           logger.warn({ err: error }, 'Orbit Growth conversation failed')
