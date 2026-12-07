@@ -27,6 +27,8 @@ function configuredMilliseconds(value, fallback, minimum) {
 }
 const SOCKET_WATCHDOG_INTERVAL_MS = configuredMilliseconds(process.env.ORBIT_SESSION_PING_MS, 30_000, 10_000)
 const SOCKET_PROBE_TIMEOUT_MS = configuredMilliseconds(process.env.ORBIT_SESSION_PING_TIMEOUT_MS, 10_000, 5_000)
+const SOCKET_MAX_AGE_MS = configuredMilliseconds(process.env.WA_MAX_SOCKET_AGE_MS, 6 * 60 * 60 * 1000, 15 * 60 * 1000)
+const BAILEYS_KEEPALIVE_MS = configuredMilliseconds(process.env.WA_KEEPALIVE_MS, 10_000, 5_000)
 const STREAM_ACK_FAILURE_WINDOW_MS = 6 * 60 * 60 * 1000
 const STREAM_ACK_FAILURE_LIMIT = 3
 const STATUS_ALERT_TIME_ZONE = process.env.STATUS_ALERT_TIME_ZONE || 'Africa/Nairobi'
@@ -151,7 +153,7 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
-function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketStartedAt, maxSocketAgeMs = 24 * 60 * 60 * 1000, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, onProbeSuccess, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketStartedAt, maxSocketAgeMs = SOCKET_MAX_AGE_MS, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, onProbeSuccess, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
   let probing = false
   let recoveryRequested = false
   const timer = setInterval(async () => {
@@ -528,7 +530,7 @@ async function start() {
       syncFullHistory: false,
       defaultQueryTimeoutMs: 60_000,
       connectTimeoutMs: 60_000,
-      keepAliveIntervalMs: Number(process.env.WA_KEEPALIVE_MS || 10_000)
+      keepAliveIntervalMs: BAILEYS_KEEPALIVE_MS
     })
   } catch (error) {
     starting = false
@@ -558,7 +560,7 @@ async function start() {
     isActive: () => activeSocket === sock,
     isConnected: () => runtime.connected,
     getSocketStartedAt: () => runtime.socketStartedAt,
-    maxSocketAgeMs: Math.max(15 * 60 * 1000, Number(process.env.WA_MAX_SOCKET_AGE_MS || 24 * 60 * 60 * 1000)),
+    maxSocketAgeMs: SOCKET_MAX_AGE_MS,
     getLastInboundAt: () => runtime.lastInboundAt,
     probe: () => probeWhatsAppSession(sock),
     onProbeSuccess: () => {
