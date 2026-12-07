@@ -44,7 +44,10 @@ const runtime = {
   lastDisconnectError: '',
   reconnectAttempts: 0,
   lastSessionPingAt: null,
-  lastSessionPingError: ''
+  lastSessionPingError: '',
+  lastOwnerCommandAt: null,
+  lastOwnerCommand: '',
+  lastOwnerCommandRoute: ''
 }
 let reconnectTimer = null
 let reconnectAttempts = 0
@@ -636,7 +639,11 @@ async function start() {
       runtime.lastInboundAt = Date.now()
       const rawText = textOf(message).trim()
       const prefix = configuredCommandPrefix()
-      const ownerControl = message.key?.fromMe === true && isOwner(sock, message) && isOwnerControlText(rawText, prefix)
+      // Self-chat messages can arrive with either fromMe=true or an alternate
+      // LID/sender shape after a reconnect. The authenticated linked identity
+      // is the authoritative owner check; do not require one specific flag
+      // before allowing owner controls through the self-message guard.
+      const ownerControl = isOwner(sock, message) && isOwnerControlText(rawText, prefix)
       // Baileys emits our own sends through messages.upsert too. Never feed
       // bot-generated order replies, adverts, or status text back into the
       // command routers, which would otherwise create loops. A manually typed
@@ -650,6 +657,12 @@ async function start() {
       if (chatId === 'status@broadcast') continue
       const isGroup = chatId.endsWith('@g.us'); const owner = isOwner(sock, message)
       if (!rawText) continue
+      if (owner && !isGroup && isOwnerControlText(rawText, prefix)) {
+        runtime.lastOwnerCommandAt = new Date().toISOString()
+        runtime.lastOwnerCommand = rawText.slice(0, 80)
+        runtime.lastOwnerCommandRoute = 'received'
+        logger.info({ type, fromMe: message.key?.fromMe === true, command: rawText.split(/\s+/, 1)[0] }, 'Owner command received')
+      }
       const controlled = await handleBotControlCommand(sock, chatId, message, rawText, {
         prefix,
         connected: runtime.connected,
@@ -659,6 +672,7 @@ async function start() {
         pairingMode: pairingServer?.getMode?.(),
         authDir
       })
+      if (controlled && owner && !isGroup && isOwnerControlText(rawText, prefix)) runtime.lastOwnerCommandRoute = 'control'
       if (controlled) continue
       if (owner && /^advert(?=\s|$)/i.test(rawText) && !isAdvertCommand(rawText, prefix)) {
         const advertCommand = prefix ? `${prefix}advert` : 'advert'
@@ -667,9 +681,16 @@ async function start() {
       }
       if (isAdvertCommand(rawText, prefix)) {
         if (!owner) { await sock.sendMessage(chatId, { text: '❌ Advertising controls are owner-only.' }, { quoted: message }).catch(() => {}); continue }
+        if (!isGroup) runtime.lastOwnerCommandRoute = 'advert'
         await advertCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: true, isGroup, prefix }).catch(error => logger.warn({ err: error }, 'Advert command failed')); continue
       }
-      if (!isGroup) await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS, ownerChatId: ownerChatId(sock) }).catch(error => logger.warn({ err: error }, 'Orbit Growth conversation failed'))
+      if (!isGroup) {
+        if (owner && isOwnerControlText(rawText, prefix)) runtime.lastOwnerCommandRoute = 'orbit-growth'
+        await orbitGrowthCommand(sock, chatId, message, rawText, { isOwnerOrSudoCheck: owner, isGroup: false, prefix, channelLinks: CHANNEL_LINKS, ownerChatId: ownerChatId(sock) }).catch(error => {
+          if (owner) runtime.lastOwnerCommandRoute = 'error'
+          logger.warn({ err: error }, 'Orbit Growth conversation failed')
+        })
+      }
     }
   })
   return sock
