@@ -22,6 +22,7 @@ const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' })
 const seenMessages = new Map()
 const SOCKET_WATCHDOG_INTERVAL_MS = 30_000
+const STATUS_ALERT_TIME_ZONE = process.env.STATUS_ALERT_TIME_ZONE || 'Africa/Nairobi'
 const runtime = {
   connection: 'starting',
   ready: false,
@@ -292,12 +293,21 @@ function saveStatusAlerts(state) {
   fs.renameSync(temporary, statusAlertPath)
 }
 
+function alertTimeParts(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: STATUS_ALERT_TIME_ZONE,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false
+  }).formatToParts(now)
+  return Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]))
+}
+
 function localDateKey(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const parts = alertTimeParts(now)
+  return `${parts.year}-${parts.month}-${parts.day}`
 }
 
 function statusAlertSlot(now = new Date()) {
-  const hour = now.getHours()
+  const hour = Number(alertTimeParts(now).hour)
   if (hour >= 5 && hour < 12) return 'morning'
   if (hour >= 17 && hour < 23) return 'evening'
   return null
@@ -320,7 +330,7 @@ function dailyStatusAlertText(slot, sock, now = new Date()) {
     '📡 WhatsApp connection: *CONNECTED*',
     '🛟 Customer support: *ONLINE and ready to respond*',
     `📢 Advertising: *${advertStatusSummary()}*`,
-    `🕒 Status check: *${now.toLocaleString()}*`,
+    `🕒 Status check: *${now.toLocaleString('en-KE', { timeZone: STATUS_ALERT_TIME_ZONE })} EAT*`,
     `👤 Owner: *${owner ? `+${owner}` : 'linked device'}*`,
     '',
     `Everything is running and ready for Orbit Growth customers. ${closing}`
