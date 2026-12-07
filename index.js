@@ -136,12 +136,12 @@ function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketSta
       onTransportClosed('max-age')
       return
     }
-    const lastInboundAt = typeof getLastInboundAt === 'function' ? getLastInboundAt() : null
-    if (!recoveryRequested && lastInboundAt && Date.now() - lastInboundAt >= inboundIdleMs) {
-      recoveryRequested = true
-      onTransportClosed('inbound-idle')
-      return
-    }
+    // Silence is normal when the bot has no customer traffic. Do not tear down
+    // a healthy socket just because no command arrived; the transport probe
+    // below detects an actually stalled connection. Keep the idle arguments
+    // for API compatibility with existing callers and diagnostics.
+    void getLastInboundAt
+    void inboundIdleMs
     if (!socketTransportIsOpen(sock)) {
       recoveryRequested = true
       onTransportClosed(sock.ws?.readyState)

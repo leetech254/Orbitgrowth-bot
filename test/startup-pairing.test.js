@@ -151,20 +151,23 @@ test('transport watchdog reconnects an apparently open but inactive socket', asy
   assert.equal(recoveries > 0, true)
 })
 
-test('transport watchdog refreshes a socket with a stalled inbound message stream', async () => {
+test('transport watchdog keeps a quiet socket alive when the transport probe succeeds', async () => {
   let recoveries = 0
+  let probes = 0
   const stop = createSocketWatchdog({
     sock: { ws: { readyState: 1 } },
     isActive: () => true,
     isConnected: () => true,
     getLastInboundAt: () => Date.now() - 100,
     inboundIdleMs: 10,
-    onTransportClosed: reason => { recoveries += 1; assert.equal(reason, 'inbound-idle') },
+    probe: async () => { probes += 1 },
+    onTransportClosed: () => { recoveries += 1 },
     intervalMs: 5
   })
   await new Promise(resolve => setTimeout(resolve, 25))
   stop()
-  assert.equal(recoveries, 1)
+  assert.equal(probes > 0, true)
+  assert.equal(recoveries, 0)
 })
 
 test('transport watchdog refreshes a socket by maximum age without inbound commands', async () => {
