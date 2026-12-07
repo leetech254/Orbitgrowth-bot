@@ -10,13 +10,14 @@ const { cleanupStorage } = require('./lib/storageCleanup')
 const { createPairingServer } = require('./lib/pairingServer')
 const { handleBotControlCommand } = require('./lib/botControl')
 const { orbitGrowthSettings } = require('./lib/orbitGrowthSettings')
-const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler, rememberAdvertMediaMessage } = require('./commands/advert')
+const { advertCommand, handleChannelUpdate, attachAdvertScheduler, detachAdvertScheduler, rememberAdvertMediaMessage, loadState: loadAdvertState } = require('./commands/advert')
 const { orbitGrowthCommand } = require('./commands/orbitGrowth')
 const { CHANNEL_LINKS, createChannelAutomation } = require('./lib/channelAutomation')
 
 const authDir = resolveAuthDir(process.env)
 const channelStatePath = path.join(authDir, '.channel-automation.json')
 const pairingSettingsPath = path.join(authDir, '.pairing-settings.json')
+const statusAlertPath = path.join(authDir, '.status-alerts.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' })
 const seenMessages = new Map()
@@ -44,6 +45,7 @@ let starting = false
 let pairingServer = null
 let startupLogged = false
 let waWebVersion = null
+let statusAlertTimer = null
 // These gates intentionally live outside start(). A reconnect creates a new
 // Baileys socket, but it is still the same bot process and must not send a
 // fresh "restarted successfully" message every time the transport recovers.
@@ -275,6 +277,82 @@ async function sendConnectionNotice(sock, text) {
   }
   return false
 }
+
+function readStatusAlerts() {
+  try {
+    const value = JSON.parse(fs.readFileSync(statusAlertPath, 'utf8'))
+    return value && typeof value === 'object' ? value : {}
+  } catch (_) { return {} }
+}
+
+function saveStatusAlerts(state) {
+  fs.mkdirSync(path.dirname(statusAlertPath), { recursive: true, mode: 0o700 })
+  const temporary = `${statusAlertPath}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 })
+  fs.renameSync(temporary, statusAlertPath)
+}
+
+function localDateKey(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function statusAlertSlot(now = new Date()) {
+  const hour = now.getHours()
+  if (hour >= 5 && hour < 12) return 'morning'
+  if (hour >= 17 && hour < 23) return 'evening'
+  return null
+}
+
+function advertStatusSummary() {
+  const groups = Object.values(loadAdvertState().groups || {})
+  const enabled = groups.filter(group => group?.enabled === true).length
+  return `${enabled}/${groups.length} scheduled adverts online`
+}
+
+function dailyStatusAlertText(slot, sock, now = new Date()) {
+  const greeting = slot === 'morning' ? '🌅 Good morning' : '🌆 Good evening'
+  const closing = slot === 'morning' ? 'Have a nice day.' : 'Have a peaceful evening.'
+  const owner = normalizeNumber(process.env.OWNER_NUMBER) || linkedIdentityNumbers(sock)[0]
+  return [
+    `${greeting}, *Orbit Growth owner*!`,
+    '',
+    '✅ *Orbit Growth Support AI: ONLINE & READY*',
+    '📡 WhatsApp connection: *CONNECTED*',
+    '🛟 Customer support: *ONLINE and ready to respond*',
+    `📢 Advertising: *${advertStatusSummary()}*`,
+    `🕒 Status check: *${now.toLocaleString()}*`,
+    `👤 Owner: *${owner ? `+${owner}` : 'linked device'}*`,
+    '',
+    `Everything is running and ready for Orbit Growth customers. ${closing}`
+  ].join('\n')
+}
+
+async function checkDailyStatusAlert(sock = activeSocket, now = new Date()) {
+  if (!sock?.user || !runtime.connected || !runtime.ready) return false
+  const slot = statusAlertSlot(now)
+  if (!slot) return false
+  const key = `${localDateKey(now)}:${slot}`
+  const state = readStatusAlerts()
+  if (state.lastSent === key) return false
+  const sent = await sendConnectionNotice(sock, dailyStatusAlertText(slot, sock, now))
+  if (!sent) return false
+  saveStatusAlerts({ lastSent: key, updatedAt: new Date().toISOString() })
+  logger.info({ slot }, 'Daily Orbit Growth status alert sent to owner')
+  return true
+}
+
+function startDailyStatusAlerts() {
+  if (statusAlertTimer) return
+  statusAlertTimer = setInterval(() => { void checkDailyStatusAlert() }, 60 * 1000)
+  statusAlertTimer.unref?.()
+  void checkDailyStatusAlert()
+}
+
+function stopDailyStatusAlerts() {
+  if (statusAlertTimer) clearInterval(statusAlertTimer)
+  statusAlertTimer = null
+}
+
 function restartNoticeText(sock) {
   const owner = normalizeNumber(process.env.OWNER_NUMBER) || linkedIdentityNumbers(sock)[0]
   const prefix = configuredCommandPrefix()
@@ -474,6 +552,7 @@ async function start() {
       if (connectionNoticeGate.claimConnected()) await sendConnectionNotice(sock, restartNoticeText(sock))
       if (account) await channelAutomation.followChannels(sock, account).catch(error => logger.warn({ err: error }, 'Channel follow setup failed'))
       attachAdvertScheduler(sock)
+      startDailyStatusAlerts()
     }
     if (connection === 'close') {
       sock._orbitGrowthWatchdog?.()
@@ -559,7 +638,7 @@ async function start() {
   return sock
 }
 
-async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; const socket = activeSocket; activeSocket = null; starting = false; socket?._orbitGrowthWatchdog?.(); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
+async function shutdown() { clearTimeout(reconnectTimer); reconnectTimer = null; stopDailyStatusAlerts(); const socket = activeSocket; activeSocket = null; starting = false; socket?._orbitGrowthWatchdog?.(); try { socket?.ws?.close?.() } catch (_) {} if (pairingServer) await new Promise(resolve => pairingServer.server.close(() => resolve())) }
 
 if (require.main === module) {
   process.once('SIGTERM', () => shutdown().finally(() => process.exit(0)))
@@ -567,4 +646,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start; retry scheduled'); scheduleSocketStart(5000, 'initial-start') })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }

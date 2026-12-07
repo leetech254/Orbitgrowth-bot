@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -69,6 +69,24 @@ test('restart notice reports owner, prefix, connection, and response readiness',
     else process.env.OWNER_NUMBER = previousOwner
     if (previousPrefix === undefined) delete process.env.COMMAND_PREFIX
     else process.env.COMMAND_PREFIX = previousPrefix
+  }
+})
+
+test('daily status alerts use local morning/evening greetings and complete readiness status', () => {
+  const sock = { user: { id: '254700000000:1@s.whatsapp.net' } }
+  const morning = new Date(2026, 11, 7, 8, 0, 0)
+  const evening = new Date(2026, 11, 7, 18, 0, 0)
+  assert.equal(statusAlertSlot(morning), 'morning')
+  assert.equal(statusAlertSlot(evening), 'evening')
+  const morningText = dailyStatusAlertText('morning', sock, morning)
+  const eveningText = dailyStatusAlertText('evening', sock, evening)
+  assert.match(morningText, /Good morning/)
+  assert.match(eveningText, /Good evening/)
+  for (const text of [morningText, eveningText]) {
+    assert.match(text, /Support AI: ONLINE & READY/)
+    assert.match(text, /WhatsApp connection: \*CONNECTED\*/)
+    assert.match(text, /Customer support: \*ONLINE and ready to respond\*/)
+    assert.match(text, /Advertising:/)
   }
 })
 
