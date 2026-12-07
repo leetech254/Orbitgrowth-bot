@@ -465,6 +465,9 @@ async function start() {
       reconnectAttempts = 0
       runtime.connected = true; runtime.ready = true; runtime.registered = true; runtime.error = ''
       runtime.connectedAt = new Date().toISOString()
+      // A reconnect creates a new transport. Do not carry the previous
+      // socket's idle timestamp into the new watchdog cycle.
+      runtime.lastInboundAt = Date.now()
       runtime.reconnectAttempts = 0
       const account = sock.user?.id || sock.user?.jid
       logger.info({ account, authDir }, 'Orbit Growth bot connected')
@@ -514,6 +517,7 @@ async function start() {
     for (const message of messages || []) {
       if (!message?.message || remember(message.key?.id)) continue
       rememberAdvertMediaMessage(message)
+      runtime.lastInboundAt = Date.now()
       const rawText = textOf(message).trim()
       const prefix = configuredCommandPrefix()
       const ownerControl = message.key?.fromMe === true && isOwner(sock, message) && isOwnerControlText(rawText, prefix)
@@ -523,7 +527,6 @@ async function start() {
       // owner control command is allowed through even when WhatsApp delivers
       // its self-chat using an unfamiliar LID.
       if (isSelfMessage(sock, message) && !ownerControl) continue
-      runtime.lastInboundAt = Date.now()
       const chatId = message.key?.remoteJid
       if (!chatId) continue
       const account = sock.user?.id || sock.user?.jid || ''

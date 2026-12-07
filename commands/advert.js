@@ -766,6 +766,11 @@ function getGroupConfig(groupId) {
   return loadState().groups[groupId] || null
 }
 
+function isPermanentDeliveryError(error) {
+  const text = String(error?.message || error || '').toLowerCase()
+  return /forbidden|not authorized|not a participant|group.*not found|jid.*not found|recipient.*not found|status\s*404/.test(text)
+}
+
 async function sendAdvert(sock, groupId, config, immediate = false) {
   if (!sock || !groupId.endsWith('@g.us') || sending.has(groupId)) return false
   if (storagePressureActive()) return false
@@ -798,13 +803,19 @@ async function sendAdvert(sock, groupId, config, immediate = false) {
       markStoragePressure(error)
       return false
     }
-    console.error(`[advert] Could not send advert to ${groupId}:`, error.message || error)
+    const permanent = isPermanentDeliveryError(error)
+    console.warn(`[advert] ${permanent ? 'Disabled invalid target' : 'Delivery failed'} ${groupId}:`, error.message || error)
     const state = loadState()
     if (state.groups[groupId]) {
       state.groups[groupId].lastAttemptAt = Date.now()
-      state.groups[groupId].lastDelivery = 'retrying'
+      state.groups[groupId].lastDelivery = permanent ? 'disabled' : 'retrying'
       state.groups[groupId].lastError = String(error.message || error).slice(0, 240)
-      state.groups[groupId].nextAt = Date.now() + Math.min(state.groups[groupId].intervalMs, 5 * 60 * 1000)
+      if (permanent) {
+        state.groups[groupId].enabled = false
+        state.groups[groupId].nextAt = null
+      } else {
+        state.groups[groupId].nextAt = Date.now() + Math.min(state.groups[groupId].intervalMs, 5 * 60 * 1000)
+      }
       saveState(state)
     }
     return false
