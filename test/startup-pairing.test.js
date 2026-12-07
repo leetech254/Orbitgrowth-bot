@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, probeWhatsAppSession, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -172,6 +172,7 @@ test('transport watchdog reconnects an apparently open but inactive socket', asy
 test('transport watchdog keeps a quiet socket alive when the transport probe succeeds', async () => {
   let recoveries = 0
   let probes = 0
+  let successfulPings = 0
   const stop = createSocketWatchdog({
     sock: { ws: { readyState: 1 } },
     isActive: () => true,
@@ -179,13 +180,32 @@ test('transport watchdog keeps a quiet socket alive when the transport probe suc
     getLastInboundAt: () => Date.now() - 100,
     inboundIdleMs: 10,
     probe: async () => { probes += 1 },
+    onProbeSuccess: () => { successfulPings += 1 },
     onTransportClosed: () => { recoveries += 1 },
     intervalMs: 5
   })
   await new Promise(resolve => setTimeout(resolve, 25))
   stop()
   assert.equal(probes > 0, true)
+  assert.equal(successfulPings > 0, true)
   assert.equal(recoveries, 0)
+})
+
+test('automatic WhatsApp session ping prefers availability and falls back to WebSocket ping', async () => {
+  let presenceCalls = 0
+  await probeWhatsAppSession({ sendPresenceUpdate: async state => { presenceCalls += 1; assert.equal(state, 'available') } }, 25)
+  assert.equal(presenceCalls, 1)
+
+  let wsPings = 0
+  await probeWhatsAppSession({ ws: { ping: () => { wsPings += 1 } } }, 25)
+  assert.equal(wsPings, 1)
+})
+
+test('automatic WhatsApp session ping times out instead of hanging indefinitely', async () => {
+  await assert.rejects(
+    probeWhatsAppSession({ sendPresenceUpdate: () => new Promise(() => {}) }, 10),
+    /session ping timed out/i
+  )
 })
 
 test('transport watchdog refreshes a socket by maximum age without inbound commands', async () => {

@@ -21,7 +21,12 @@ const statusAlertPath = path.join(authDir, '.status-alerts.json')
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' })
 const whatsappLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' })
 const seenMessages = new Map()
-const SOCKET_WATCHDOG_INTERVAL_MS = 30_000
+function configuredMilliseconds(value, fallback, minimum) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.max(minimum, parsed) : fallback
+}
+const SOCKET_WATCHDOG_INTERVAL_MS = configuredMilliseconds(process.env.ORBIT_SESSION_PING_MS, 30_000, 10_000)
+const SOCKET_PROBE_TIMEOUT_MS = configuredMilliseconds(process.env.ORBIT_SESSION_PING_TIMEOUT_MS, 10_000, 5_000)
 const STATUS_ALERT_TIME_ZONE = process.env.STATUS_ALERT_TIME_ZONE || 'Africa/Nairobi'
 const runtime = {
   connection: 'starting',
@@ -37,7 +42,9 @@ const runtime = {
   lastDisconnectedAt: null,
   lastDisconnectStatus: 0,
   lastDisconnectError: '',
-  reconnectAttempts: 0
+  reconnectAttempts: 0,
+  lastSessionPingAt: null,
+  lastSessionPingError: ''
 }
 let reconnectTimer = null
 let reconnectAttempts = 0
@@ -128,7 +135,7 @@ function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
   return readyState === undefined || readyState === 1
 }
-function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketStartedAt, maxSocketAgeMs = 24 * 60 * 60 * 1000, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
+function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketStartedAt, maxSocketAgeMs = 24 * 60 * 60 * 1000, getLastInboundAt, inboundIdleMs = 2 * 60 * 60 * 1000, onTransportClosed, onProbeSuccess, intervalMs = SOCKET_WATCHDOG_INTERVAL_MS }) {
   let probing = false
   let recoveryRequested = false
   const timer = setInterval(async () => {
@@ -154,6 +161,7 @@ function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketSta
     probing = true
     try {
       await probe()
+      onProbeSuccess?.()
     } catch (error) {
       if (isActive() && isConnected()) onTransportClosed('probe-failed')
     } finally {
@@ -162,6 +170,20 @@ function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketSta
   }, intervalMs)
   timer.unref?.()
   return () => clearInterval(timer)
+}
+async function probeWhatsAppSession(sock, timeoutMs = SOCKET_PROBE_TIMEOUT_MS) {
+  let timeout = null
+  try {
+    const probe = typeof sock?.sendPresenceUpdate === 'function'
+      ? sock.sendPresenceUpdate('available')
+      : (typeof sock?.ws?.ping === 'function' ? Promise.resolve(sock.ws.ping()) : Promise.resolve())
+    await Promise.race([
+      probe,
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('WhatsApp session ping timed out')), timeoutMs) })
+    ])
+  } finally {
+    if (timeout) clearTimeout(timeout)
+  }
 }
 function scheduleSocketStart(delayMs, reason = 'reconnect') {
   if (reconnectTimer) return false
@@ -519,14 +541,13 @@ async function start() {
     getSocketStartedAt: () => runtime.socketStartedAt,
     maxSocketAgeMs: Math.max(15 * 60 * 1000, Number(process.env.WA_MAX_SOCKET_AGE_MS || 24 * 60 * 60 * 1000)),
     getLastInboundAt: () => runtime.lastInboundAt,
-    probe: async () => {
-      const probeTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp transport probe timed out')), 10_000).unref?.())
-      const presenceProbe = typeof sock.sendPresenceUpdate === 'function'
-        ? sock.sendPresenceUpdate('available')
-        : (typeof sock.ws?.ping === 'function' ? Promise.resolve(sock.ws.ping()) : Promise.resolve())
-      await Promise.race([presenceProbe, probeTimeout])
+    probe: () => probeWhatsAppSession(sock),
+    onProbeSuccess: () => {
+      runtime.lastSessionPingAt = new Date().toISOString()
+      runtime.lastSessionPingError = ''
     },
     onTransportClosed: readyState => {
+      runtime.lastSessionPingError = String(readyState || 'probe-failed')
       logger.warn({ readyState }, 'WhatsApp transport is inactive; reconnecting with the saved session')
       try { sock.ws?.close?.() } catch (error) { logger.debug({ error: error.message || String(error) }, 'WhatsApp transport close after watchdog check failed') }
     }
@@ -656,4 +677,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start; retry scheduled'); scheduleSocketStart(5000, 'initial-start') })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, socketTransportIsOpen, probeWhatsAppSession, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
