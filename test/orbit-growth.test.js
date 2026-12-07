@@ -480,6 +480,50 @@ test('common Orbit Growth FAQ questions receive accurate automatic answers', asy
   assert.match(sock.sent.at(-1).payload.text, /Never share your social-media password/i)
 })
 
+test('customer price questions use the live service catalog without inventing prices', async () => {
+  await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key', ORBIT_GROWTH_API_URL: 'https://orbitgrowth.leetec.online' }, async () => {
+    const originalFetch = global.fetch
+    let request
+    global.fetch = async (url, options) => {
+      request = { url, options }
+      return fakeResponse({ services: [
+        { id: 'ig-followers', name: 'Instagram Followers', platform: 'Instagram', rate: '150', currency: 'KES', min: 100, max: 10000 },
+        { id: 'yt-views', name: 'YouTube Views', rate: '300', currency: 'KES' }
+      ] })
+    }
+    try {
+      const sock = fakeSocket()
+      const question = 'What is the price for Instagram followers?'
+      const message = { key: { remoteJid: '254700000003@s.whatsapp.net' }, message: { conversation: question } }
+      assert.deepEqual(orbit.parseCustomerQuestion(question), { topic: 'pricing' })
+      await orbit.orbitGrowthCommand(sock, message.key.remoteJid, message, question, { isGroup: false, prefix: '.' })
+      assert.equal(request.url, 'https://orbitgrowth.leetec.online/api/integrations/whatsapp/v1/services')
+      assert.equal(request.options.headers['x-orbit-growth-api-key'], 'unit-test-key')
+      const text = sock.sent.at(-1).payload.text
+      assert.match(text, /CURRENT ORBIT GROWTH SERVICE PRICES/)
+      assert.match(text, /Instagram Followers/)
+      assert.match(text, /KES 150/)
+      assert.doesNotMatch(text, /YouTube Views/)
+      assert.doesNotMatch(text, /support ticket/i)
+    } finally {
+      global.fetch = originalFetch
+    }
+  })
+})
+
+test('price questions fall back to the catalog link when live pricing is unavailable', async () => {
+  await withEnvironment({ ORBIT_GROWTH_API_KEY: undefined }, async () => {
+    const sock = fakeSocket()
+    const question = 'How much are Instagram likes?'
+    const message = { key: { remoteJid: '254700000004@s.whatsapp.net' }, message: { conversation: question } }
+    await orbit.orbitGrowthCommand(sock, message.key.remoteJid, message, question, { isGroup: false, prefix: '.' })
+    const text = sock.sent.at(-1).payload.text
+    assert.match(text, /Rates and availability can change/i)
+    assert.match(text, /https:\/\/orbitgrowth\.co\.ke\//)
+    assert.doesNotMatch(text, /support ticket/i)
+  })
+})
+
 test('customer can privately look up an order by ID and receives a concise, privacy-conscious response', async () => {
   await withEnvironment({ ORBIT_GROWTH_API_KEY: 'unit-test-key', ORBIT_GROWTH_API_URL: 'https://orbitgrowth.leetec.online' }, async () => {
     const originalFetch = global.fetch

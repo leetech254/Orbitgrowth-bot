@@ -11,6 +11,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 - Customer order lookups use a bounded provider queue (two concurrent requests by default). Adjust `ORBIT_GROWTH_MAX_CONCURRENT_LOOKUPS` from 1 to 10 when the Orbit Growth API capacity allows it; natural phrases such as `Order OG-123 was canceled` send only `OG-123` to the private lookup API.
 - Complex or unclassified customer questions are preserved with a support reference, forwarded to the owner chat for follow-up, and acknowledged with the customer's actual message instead of a repeated generic fallback.
 - Order lookup by order ID and all-order lookup by checkout email through the Orbit Growth API.
+- Price questions such as `What is the price for Instagram followers?` use the verified service catalog API when configured, filter results to the requested service, and never invent a price; if the catalog is unavailable, the bot sends the live catalog link instead.
 - Owner-only support-ticket replies.
 - Owner-only scheduled advertising to all or selected participating groups, including image adverts and captions.
 - Shared outbound pacing, rate caps, retry backoff, and duplicate suppression for adverts and channel forwarding.
@@ -31,6 +32,7 @@ Standalone WhatsApp customer-support bot for Orbit Growth. This repository is in
 ```env
 ORBIT_GROWTH_API_URL=https://orbitgrowth.leetec.online
 ORBIT_GROWTH_API_KEY=your_api_key
+ORBIT_GROWTH_SERVICES_PATH=/api/integrations/whatsapp/v1/services
 OWNER_NUMBER=2547XXXXXXXX
 AUTH_DIR=./session
 DATA_DIR=./data

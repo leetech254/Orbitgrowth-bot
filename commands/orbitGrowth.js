@@ -5,6 +5,7 @@ const { orbitGrowthSettings, DEFAULT_GREETING_RESPONSES, GREETING_CATEGORIES, no
 const DEFAULT_API_URL = 'https://orbitgrowth.leetec.online'
 const ORDERS_LOOKUP_PATH = '/api/integrations/whatsapp/v1/orders/lookup'
 const SUPPORT_REPLY_PATH = '/api/integrations/whatsapp/v1/support/reply'
+const SERVICES_CATALOG_PATH = process.env.ORBIT_GROWTH_SERVICES_PATH || '/api/integrations/whatsapp/v1/services'
 const REQUEST_TIMEOUT_MS = 15000
 const MAX_REPLY_LENGTH = 2000
 const PENDING_LOOKUP_TTL_MS = 10 * 60 * 1000
@@ -153,6 +154,64 @@ async function postJson(path, body) {
   return { response, data }
 }
 
+async function fetchServiceCatalog() {
+  const apiKey = String(process.env.ORBIT_GROWTH_API_KEY || '').trim()
+  if (!apiKey) throw new Error('NOT_CONFIGURED')
+  const response = await fetch(endpoint(SERVICES_CATALOG_PATH), {
+    headers: { accept: 'application/json', 'x-orbit-growth-api-key': apiKey },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  })
+  let data = null
+  try { data = await response.json() } catch (_) {}
+  if (!response.ok) throw Object.assign(new Error(`SERVICE_CATALOG_${response.status}`), { status: response.status })
+  return data
+}
+
+function serviceCatalogItems(data) {
+  const candidate = data?.services || data?.data?.services || data?.data?.results || data?.results || data?.data || data
+  return Array.isArray(candidate) ? candidate.filter(item => item && typeof item === 'object') : []
+}
+
+function serviceValue(service, names) {
+  return pick(service, names) || pick(service?.pricing, names) || pick(service?.price, names)
+}
+
+function liveServicePriceText(question, data) {
+  const items = serviceCatalogItems(data)
+  if (!items.length) return null
+  const query = String(question || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ')
+  const ignored = /^(?:what|are|the|price|prices|cost|rate|rates|for|of|how|much|can|you|tell|me|please|service|services|do|your|is|and|on|to)$/i
+  const terms = query.split(/\s+/).filter(term => term.length >= 3 && !ignored.test(term))
+  const ranked = items.map(service => {
+    const haystack = JSON.stringify(service).toLowerCase()
+    const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0)
+    return { service, score }
+  }).filter(item => !terms.length || item.score > 0).sort((a, b) => b.score - a.score).slice(0, 8)
+  const lines = []
+  for (const { service } of ranked) {
+    const name = serviceValue(service, ['name', 'title', 'serviceName', 'service_name', 'description'])
+    const price = serviceValue(service, ['rate', 'price', 'cost', 'amount', 'unitPrice', 'unit_price'])
+    if (!name || price === null || price === undefined || price === '') continue
+    const currency = serviceValue(service, ['currency', 'currencyCode', 'currency_code']) || 'KES'
+    const min = serviceValue(service, ['min', 'minimum', 'minQuantity', 'min_quantity'])
+    const max = serviceValue(service, ['max', 'maximum', 'maxQuantity', 'max_quantity'])
+    const platform = serviceValue(service, ['platform', 'network', 'category'])
+    const range = min || max ? ` (${min || '?'}–${max || '?'} units)` : ''
+    lines.push(`• *${shorten(name, 90)}*${platform ? ` — ${shorten(platform, 30)}` : ''}: *${shorten(currency, 8)} ${shorten(price, 40)}${range}*`)
+  }
+  if (!lines.length) return null
+  return `📋 *CURRENT ORBIT GROWTH SERVICE PRICES*\n\n${lines.join('\n')}\n\nPrices and availability can change. Confirm the final total, delivery estimate, and limits in the service catalogue before ordering: https://orbitgrowth.co.ke/`
+}
+
+async function liveServicePricing(question) {
+  try {
+    return liveServicePriceText(question, await fetchServiceCatalog())
+  } catch (error) {
+    if (!['NOT_CONFIGURED', 'SERVICE_CATALOG_404'].includes(error.message)) console.warn('[orbit-growth] Live service price lookup unavailable:', error.message || error)
+    return null
+  }
+}
+
 function pick(object, names) {
   for (const name of names) {
     const value = object?.[name]
@@ -278,6 +337,7 @@ function parseCustomerQuestion(value) {
   if (/^(?:menu|customer menu|support menu)$/i.test(text)) return { topic: 'features' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text) && !/\b(?:failed|failure|problem|issue|not working|unable|cannot|can't)\b/i.test(text)) return { topic: 'cancellation', orderId }
   if (/\b(?:how do i|how can i|where can i|i want to|can i)\b.*\b(?:order|buy|purchase|start|get started)\b|\b(?:place|make|create|start)\b.*\b(?:order|purchase)\b/i.test(text) && !/\b(?:cancel|cancellation|change|edit)\b/i.test(text)) return { topic: 'ordering' }
+  if (/\b(?:price|prices|cost|rate|rates|charge|charges|how much)\b/i.test(text)) return { topic: 'pricing' }
   if (/\b(?:service|services|social media|social media marketing|social growth|smm|boost(?:ing)?|followers?|likes?|views?|engagement|instagram|facebook|tiktok|youtube|twitter|x account)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure)\b/i.test(text)) return { topic: 'services' }
   if (/\b(?:sign ?up|register|registration|log ?in|login|account|dashboard|profile|username|forgot password|reset password)\b/i.test(text) && !/\b(?:problem|issue|not working|cannot|can't|unable|failed|failure)\b/i.test(text)) return { topic: 'account' }
   if (/\b(?:wallet balance|wallet credit|credit balance|wallet\s+(?:top ?up|deposit)|top ?up\s+(?:my\s+)?wallet)\b/i.test(text) && !/\b(?:problem|issue|not working|wrong|missing|charged|failed|failure|reversed|refund)\b/i.test(text)) return { topic: 'wallet' }
@@ -292,7 +352,6 @@ function parseCustomerQuestion(value) {
   if (/\b(?:payment|pay|paid|top[ -]?up|m[ -]?pesa|paystack|wallet|deposit|balance)\b/i.test(text)) return { topic: 'payment' }
   if (/\b(?:refund|refunds|return|returns)\b/i.test(text)) return { topic: 'refund' }
   if (/\b(?:cancel|cancellation|change my order|edit my order)\b/i.test(text)) return { topic: 'cancellation', orderId }
-  if (/\b(?:price|prices|cost|rate|rates|charge|charges|how much)\b/i.test(text)) return { topic: 'pricing' }
   if (/\b(?:support|human|agent|contact|talk to someone|help|assist|assistance)\b/i.test(text)) return { topic: 'support' }
   if (/\b(?:what is orbit growth|what does orbit growth|about orbit growth|what services|lee(?:[\s-]+tech)?|orbit(?:[\s-]+growth)?|smm)\b/i.test(text)) return { topic: 'about' }
   const compact = text.replace(/[^a-z]/gi, '')
@@ -677,6 +736,7 @@ async function orbitGrowthCommand(sock, chatId, message, userMessage, context = 
     const answer = faqResponse(rest.toLowerCase(), parsed.detail?.question || '')
     const category = rest.toLowerCase()
     if (['welcome', 'thanks', 'acknowledgement'].includes(category)) answer.text = greetingResponses(settings)[category]
+    if (category === 'pricing') answer.text = await liveServicePricing(parsed.detail?.question || userMessage) || answer.text
     if (answer.pendingType) setPendingCustomerLookup(chatId, answer.pendingType)
     const repeatText = answer.pendingType === 'orderId'
       ? 'I can still help with that. Send the order ID when you are ready, or reply `all` to use the checkout email lookup.'
@@ -770,6 +830,7 @@ module.exports = {
   DEFAULT_API_URL,
   ORDERS_LOOKUP_PATH,
   SUPPORT_REPLY_PATH,
+  SERVICES_CATALOG_PATH,
   parsePrefixlessRequest,
   parsePrefixlessControl,
   parseCustomerQuestion,
