@@ -191,14 +191,18 @@ test('transport watchdog keeps a quiet socket alive when the transport probe suc
   assert.equal(recoveries, 0)
 })
 
-test('automatic WhatsApp session ping prefers availability and falls back to WebSocket ping', async () => {
+test('automatic WhatsApp session ping prefers WebSocket ping and falls back to availability', async () => {
   let presenceCalls = 0
+  let wsPings = 0
+  await probeWhatsAppSession({
+    ws: { ping: () => { wsPings += 1 } },
+    sendPresenceUpdate: async () => { presenceCalls += 1 }
+  }, 25)
+  assert.equal(wsPings, 1)
+  assert.equal(presenceCalls, 0)
+
   await probeWhatsAppSession({ sendPresenceUpdate: async state => { presenceCalls += 1; assert.equal(state, 'available') } }, 25)
   assert.equal(presenceCalls, 1)
-
-  let wsPings = 0
-  await probeWhatsAppSession({ ws: { ping: () => { wsPings += 1 } } }, 25)
-  assert.equal(wsPings, 1)
 })
 
 test('automatic WhatsApp session ping times out instead of hanging indefinitely', async () => {

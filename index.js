@@ -174,9 +174,12 @@ function createSocketWatchdog({ sock, isActive, isConnected, probe, getSocketSta
 async function probeWhatsAppSession(sock, timeoutMs = SOCKET_PROBE_TIMEOUT_MS) {
   let timeout = null
   try {
-    const probe = typeof sock?.sendPresenceUpdate === 'function'
-      ? sock.sendPresenceUpdate('available')
-      : (typeof sock?.ws?.ping === 'function' ? Promise.resolve(sock.ws.ping()) : Promise.resolve())
+    // Baileys already maintains the WhatsApp application session. Prefer a
+    // transport-level ping here so the watchdog does not create extra
+    // presence/ack traffic that can destabilize a long-lived stream.
+    const probe = typeof sock?.ws?.ping === 'function'
+      ? Promise.resolve(sock.ws.ping())
+      : (typeof sock?.sendPresenceUpdate === 'function' ? sock.sendPresenceUpdate('available') : Promise.resolve())
     await Promise.race([
       probe,
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('WhatsApp session ping timed out')), timeoutMs) })
@@ -598,9 +601,6 @@ async function start() {
       runtime.lastDisconnectedAt = new Date().toISOString()
       runtime.lastDisconnectStatus = status
       runtime.lastDisconnectError = message
-      if (wasConnected && connectionNoticeGate.claimReconnecting()) {
-        await sendConnectionNotice(sock, '🔄 *Orbit Growth is reconnecting*\n\nWhatsApp temporarily disconnected. Your saved session and settings are preserved while the bot retries automatically.')
-      }
       const requiresFreshPairing = shouldStartFreshPairing(lastDisconnect?.error, status)
       if (!requiresFreshPairing) {
         reconnectAttempts += 1
@@ -618,6 +618,12 @@ async function start() {
         reconnectTimer = null
         runtime.reconnectAttempts = 0
         scheduleSocketStart(1000, 'fresh-pairing')
+      }
+      // Never wait for a message on the closed transport before scheduling
+      // recovery. A stale send path must not leave the bot unable to accept
+      // commands after a transient stream/ack failure.
+      if (wasConnected && connectionNoticeGate.claimReconnecting()) {
+        void sendConnectionNotice(sock, '🔄 *Orbit Growth is reconnecting*\n\nWhatsApp temporarily disconnected. Your saved session and settings are preserved while the bot retries automatically.')
       }
     }
   })
