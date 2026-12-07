@@ -89,7 +89,7 @@ test('Orbit Growth command parser accepts configured and prefixless forms with w
   for (const greeting of ['yo', 'yoo', 'yoh', 'hii', 'hiya', 'heyyo', 'hallo', 'helo', 'holla', 'hiee', 'oyaa', 'oya', 'sup', 'wassup', "what's up", 'howdy', 'good day', 'morning', 'mornin', 'habari', 'mambo vipi', 'sasa hivi', 'niaje', 'uko aje', 'vipi', 'jambo', 'salama', 'salam', 'salaam', 'asalamualaikum', 'sawubona', 'sanibonani', 'hey there', 'yo there', 'how far', 'big up', 'sharp sharp', 'eish']) {
     assert.deepEqual(orbit.parseCustomerQuestion(greeting), { topic: 'welcome' })
   }
-  for (const acknowledgement of ['ok', 'okay', 'got it', 'understood', 'noted', 'sure', 'yes', 'yep', 'alright', 'sounds good', 'no worries']) {
+  for (const acknowledgement of ['ok', 'okay', 'got it', 'understood', 'noted', 'sure', 'yes', 'yep', 'alright', 'sounds good', 'no worries', 'sawa', 'sawa sawa', 'sawa basi', 'poa', 'poa sana', 'fiti', 'safi', 'nimeelewa', 'nimekupata', 'nimeget', 'wagwan', 'wagwam', 'wagwan bro', 'wagwan fam', "what's good", 'how is it going']) {
     assert.deepEqual(orbit.parseCustomerQuestion(acknowledgement), { topic: 'acknowledgement' })
   }
   assert.deepEqual(orbit.parseCustomerQuestion('Thanks for your help!'), { topic: 'thanks' })
@@ -288,7 +288,7 @@ test('customer first greetings and acknowledgements receive natural guidance', a
   const jid = '254700000098@s.whatsapp.net'
   const ownerJid = '254700000001@s.whatsapp.net'
   const sock = fakeSocket()
-  const message = { key: { remoteJid: jid }, message: { conversation: 'Okay' } }
+  const message = { key: { remoteJid: jid }, message: { conversation: 'Sawa' } }
   await orbit.orbitGrowthCommand(sock, jid, message, message.message.conversation, { isGroup: false, prefix: '.', ownerChatId: ownerJid })
   assert.equal(sock.sent.length, 1)
   assert.equal(sock.sent[0].chatId, jid)
