@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, probeWhatsAppSession, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, isStreamAckFailure, probeWhatsAppSession, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -144,6 +144,12 @@ test('transient stream acknowledgements preserve the linked session', () => {
   assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Bad session' }, 500), true)
   assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'logged out' }, 401), true)
   assert.equal(shouldStartFreshPairing({ statusCode: 408, message: 'QR refs attempts ended' }, 408), false)
+})
+
+test('repeated stream acknowledgement failures are classified for stale-session recovery', () => {
+  assert.equal(isStreamAckFailure({ statusCode: 500, message: 'Stream Errored (ack)' }, 500), true)
+  assert.equal(isStreamAckFailure({ statusCode: 500, message: 'Network timeout' }, 500), false)
+  assert.equal(isStreamAckFailure({ statusCode: 408, message: 'Stream Errored (ack)' }, 408), false)
 })
 
 test('transport watchdog recognizes a closed WebSocket without rejecting test doubles', () => {
