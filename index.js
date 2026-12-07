@@ -140,12 +140,12 @@ function shouldStartFreshPairing(error, status) {
 function isStreamAckFailure(error, status) {
   return Number(status) === 500 && /stream\s+errored.*ack/i.test(String(error?.message || error || ''))
 }
-function repeatedStreamAckFailure(now = Date.now()) {
-  for (let index = recentStreamAckFailures.length - 1; index >= 0; index -= 1) {
-    if (now - recentStreamAckFailures[index] > STREAM_ACK_FAILURE_WINDOW_MS) recentStreamAckFailures.splice(index, 1)
+function repeatedStreamAckFailure(now = Date.now(), history = recentStreamAckFailures) {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    if (now - history[index] > STREAM_ACK_FAILURE_WINDOW_MS) history.splice(index, 1)
   }
-  recentStreamAckFailures.push(now)
-  return recentStreamAckFailures.length >= STREAM_ACK_FAILURE_LIMIT
+  history.push(now)
+  return history.length >= STREAM_ACK_FAILURE_LIMIT
 }
 function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
@@ -724,4 +724,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start; retry scheduled'); scheduleSocketStart(5000, 'initial-start') })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, isStreamAckFailure, socketTransportIsOpen, probeWhatsAppSession, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, isStreamAckFailure, repeatedStreamAckFailure, socketTransportIsOpen, probeWhatsAppSession, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }

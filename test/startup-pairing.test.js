@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, isStreamAckFailure, probeWhatsAppSession, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, isStreamAckFailure, probeWhatsAppSession, repeatedStreamAckFailure, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -150,6 +150,19 @@ test('repeated stream acknowledgement failures are classified for stale-session 
   assert.equal(isStreamAckFailure({ statusCode: 500, message: 'Stream Errored (ack)' }, 500), true)
   assert.equal(isStreamAckFailure({ statusCode: 500, message: 'Network timeout' }, 500), false)
   assert.equal(isStreamAckFailure({ statusCode: 408, message: 'Stream Errored (ack)' }, 408), false)
+})
+
+test('stale-session rotation activates on the third stream acknowledgement failure in six hours', () => {
+  const history = []
+  const start = 1_000_000
+  assert.equal(repeatedStreamAckFailure(start, history), false)
+  assert.equal(repeatedStreamAckFailure(start + 60_000, history), false)
+  assert.equal(repeatedStreamAckFailure(start + 120_000, history), true)
+
+  const expiredHistory = []
+  assert.equal(repeatedStreamAckFailure(start, expiredHistory), false)
+  assert.equal(repeatedStreamAckFailure(start + 6 * 60 * 60 * 1000 + 1, expiredHistory), false)
+  assert.equal(expiredHistory.length, 1)
 })
 
 test('transport watchdog recognizes a closed WebSocket without rejecting test doubles', () => {
