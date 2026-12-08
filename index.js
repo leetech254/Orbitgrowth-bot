@@ -29,8 +29,6 @@ const SOCKET_WATCHDOG_INTERVAL_MS = configuredMilliseconds(process.env.ORBIT_SES
 const SOCKET_PROBE_TIMEOUT_MS = configuredMilliseconds(process.env.ORBIT_SESSION_PING_TIMEOUT_MS, 10_000, 5_000)
 const SOCKET_MAX_AGE_MS = configuredMilliseconds(process.env.WA_MAX_SOCKET_AGE_MS, 6 * 60 * 60 * 1000, 15 * 60 * 1000)
 const BAILEYS_KEEPALIVE_MS = configuredMilliseconds(process.env.WA_KEEPALIVE_MS, 10_000, 5_000)
-const STREAM_ACK_FAILURE_WINDOW_MS = 6 * 60 * 60 * 1000
-const STREAM_ACK_FAILURE_LIMIT = 3
 const STATUS_ALERT_TIME_ZONE = process.env.STATUS_ALERT_TIME_ZONE || 'Africa/Nairobi'
 const runtime = {
   connection: 'starting',
@@ -61,7 +59,6 @@ let pairingServer = null
 let startupLogged = false
 let waWebVersion = null
 let statusAlertTimer = null
-const recentStreamAckFailures = []
 // These gates intentionally live outside start(). A reconnect creates a new
 // Baileys socket, but it is still the same bot process and must not send a
 // fresh "restarted successfully" message every time the transport recovers.
@@ -131,23 +128,20 @@ function disconnectMessage(error, status) {
   return message || 'WhatsApp connection closed.'
 }
 function shouldStartFreshPairing(error, status) {
-  if (status === DisconnectReason.loggedOut || status === DisconnectReason.multideviceMismatch) return true
+  const message = String(error?.message || error || '').toLowerCase()
+  // A 401 conflict means another WhatsApp transport is competing for the
+  // account. It is not proof that the saved credentials are invalid.
+  if (status === DisconnectReason.loggedOut) return /logged out|device removed|session revoked/.test(message) && !/conflict/.test(message)
+  if (status === DisconnectReason.multideviceMismatch) return true
+  // Most status-500 failures are transport/protocol failures, not proof that
+  // credentials are invalid. Only an explicit invalid-session diagnosis may
+  // archive credentials; generic ack/stream failures always reuse the auth.
+  if (Number(status) === 500) return /bad session|invalid session|corrupt session/.test(message)
   if (status !== DisconnectReason.badSession) return false
-  // Baileys also reports a transient stream acknowledgement failure as
-  // status 500. Do not archive a valid linked session for that condition.
-  const message = String(error?.message || '').toLowerCase()
-  if (/stream errored|\back\b/.test(message)) return false
   return true
 }
 function isStreamAckFailure(error, status) {
   return Number(status) === 500 && /stream\s+errored.*ack/i.test(String(error?.message || error || ''))
-}
-function repeatedStreamAckFailure(now = Date.now(), history = recentStreamAckFailures) {
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    if (now - history[index] > STREAM_ACK_FAILURE_WINDOW_MS) history.splice(index, 1)
-  }
-  history.push(now)
-  return history.length >= STREAM_ACK_FAILURE_LIMIT
 }
 function socketTransportIsOpen(sock) {
   const readyState = sock?.ws?.readyState
@@ -619,8 +613,7 @@ async function start() {
       runtime.lastDisconnectedAt = new Date().toISOString()
       runtime.lastDisconnectStatus = status
       runtime.lastDisconnectError = message
-      const repeatedAckFailure = isStreamAckFailure(lastDisconnect?.error, status) && repeatedStreamAckFailure()
-      const requiresFreshPairing = repeatedAckFailure || shouldStartFreshPairing(lastDisconnect?.error, status)
+      const requiresFreshPairing = shouldStartFreshPairing(lastDisconnect?.error, status)
       if (!requiresFreshPairing) {
         reconnectAttempts += 1
         runtime.reconnectAttempts = reconnectAttempts
@@ -629,13 +622,7 @@ async function start() {
         scheduleSocketStart(retryInMs, 'connection-close')
       } else {
         runtime.registered = false
-        if (repeatedAckFailure) {
-          runtime.error = `${message} Repeated stream acknowledgements failed; the saved session is being refreshed.`
-          logger.warn({ status, failures: recentStreamAckFailures.length, windowMs: STREAM_ACK_FAILURE_WINDOW_MS }, 'Repeated WhatsApp stream acknowledgements failed; starting fresh pairing')
-          recentStreamAckFailures.length = 0
-        } else {
-          runtime.error = `${message} A fresh pairing window is starting.`
-        }
+        runtime.error = `${message} A fresh pairing window is starting.`
         if (pairingServer) pairingServer.setQr('')
         rotateAuthDirectory()
         logger.warn({ status, error: runtime.error }, 'WhatsApp session logged out; credentials archived and fresh pairing scheduled')
@@ -735,4 +722,4 @@ if (require.main === module) {
   start().catch(error => { runtime.error = error.message; logger.error({ err: error }, 'Orbit Growth bot failed to start; retry scheduled'); scheduleSocketStart(5000, 'initial-start') })
 }
 
-module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, isStreamAckFailure, repeatedStreamAckFailure, socketTransportIsOpen, probeWhatsAppSession, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }
+module.exports = { start, shutdown, normalizeNumber, configuredCommandPrefix, restartNoticeText, dailyStatusAlertText, statusAlertSlot, resolvePort, isAdvertCommand, isOwnerControlText, isSelfMessage, isOwner, textOf, runtime, rotateAuthDirectory, waitForPairingSocket, disconnectStatus, shouldStartFreshPairing, isStreamAckFailure, socketTransportIsOpen, probeWhatsAppSession, createSocketWatchdog, createConnectionNoticeGate, resolveAuthDir: () => authDir }

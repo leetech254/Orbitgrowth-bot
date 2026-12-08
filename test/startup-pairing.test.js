@@ -8,7 +8,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { isWritableDirectory, resolveAuthDir } = require('../lib/storagePaths')
 const { createPairingServer } = require('../lib/pairingServer')
-const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, isStreamAckFailure, probeWhatsAppSession, repeatedStreamAckFailure, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
+const { configuredCommandPrefix, createConnectionNoticeGate, createSocketWatchdog, dailyStatusAlertText, disconnectStatus, isAdvertCommand, isOwner, isOwnerControlText, isSelfMessage, isStreamAckFailure, probeWhatsAppSession, restartNoticeText, resolvePort, rotateAuthDirectory, shouldStartFreshPairing, socketTransportIsOpen, statusAlertSlot, textOf } = require('../index')
 
 test('interactive WhatsApp replies are converted into command text', () => {
   assert.equal(textOf({ message: { buttonsResponseMessage: { selectedButtonId: 'services' } } }), 'services')
@@ -142,6 +142,7 @@ test('transient stream acknowledgements preserve the linked session', () => {
   assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Stream Errored (ack)' }, 500), false)
   assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Stream Errored' }, 500), false)
   assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Bad session' }, 500), true)
+  assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'Stream Errored (conflict)' }, 401), false)
   assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'logged out' }, 401), true)
   assert.equal(shouldStartFreshPairing({ statusCode: 408, message: 'QR refs attempts ended' }, 408), false)
 })
@@ -152,17 +153,10 @@ test('repeated stream acknowledgement failures are classified for stale-session 
   assert.equal(isStreamAckFailure({ statusCode: 408, message: 'Stream Errored (ack)' }, 408), false)
 })
 
-test('stale-session rotation activates on the third stream acknowledgement failure in six hours', () => {
-  const history = []
-  const start = 1_000_000
-  assert.equal(repeatedStreamAckFailure(start, history), false)
-  assert.equal(repeatedStreamAckFailure(start + 60_000, history), false)
-  assert.equal(repeatedStreamAckFailure(start + 120_000, history), true)
-
-  const expiredHistory = []
-  assert.equal(repeatedStreamAckFailure(start, expiredHistory), false)
-  assert.equal(repeatedStreamAckFailure(start + 6 * 60 * 60 * 1000 + 1, expiredHistory), false)
-  assert.equal(expiredHistory.length, 1)
+test('repeated stream acknowledgement failures never qualify for credential archival', () => {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Stream Errored (ack)' }, 500), false)
+  }
 })
 
 test('transport watchdog recognizes a closed WebSocket without rejecting test doubles', () => {
