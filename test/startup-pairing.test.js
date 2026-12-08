@@ -144,6 +144,7 @@ test('transient stream acknowledgements preserve the linked session', () => {
   assert.equal(shouldStartFreshPairing({ statusCode: 500, message: 'Bad session' }, 500), true)
   assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'Stream Errored (conflict)' }, 401), false)
   assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'logged out' }, 401), true)
+  assert.equal(shouldStartFreshPairing({ statusCode: 401, message: 'Connection Failure' }, 401), true)
   assert.equal(shouldStartFreshPairing({ statusCode: 408, message: 'QR refs attempts ended' }, 408), false)
 })
 

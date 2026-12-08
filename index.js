@@ -131,7 +131,7 @@ function shouldStartFreshPairing(error, status) {
   const message = String(error?.message || error || '').toLowerCase()
   // A 401 conflict means another WhatsApp transport is competing for the
   // account. It is not proof that the saved credentials are invalid.
-  if (status === DisconnectReason.loggedOut) return /logged out|device removed|session revoked/.test(message) && !/conflict/.test(message)
+  if (status === DisconnectReason.loggedOut) return !/conflict/.test(message)
   if (status === DisconnectReason.multideviceMismatch) return true
   // Most status-500 failures are transport/protocol failures, not proof that
   // credentials are invalid. Only an explicit invalid-session diagnosis may
